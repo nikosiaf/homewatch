@@ -3,7 +3,7 @@ name: homewatch
 
 services:
   caddy:
-    image: caddy:2.11.7
+    image: caddy:2.11.9
     restart: unless-stopped
     ports:  # host ports: HW_HTTP_PORT and HW_HTTPS_PORT in .env
       - "${HW_HTTP_PORT:-5080}:80"
@@ -43,7 +43,7 @@ services:
     tmpfs: [/tmp]
 
   telegraf:
-    image: telegraf:1.40.2
+    image: telegraf:1.40.4
     restart: unless-stopped
     command: ["telegraf", "--config", "/telegraf/telegraf.conf", "--watch-config", "poll"]
     volumes:
@@ -56,7 +56,7 @@ services:
         condition: service_started
 
   victoriametrics:
-    image: victoriametrics/victoria-metrics:v1.155.0
+    image: victoriametrics/victoria-metrics:v1.157.0
     restart: unless-stopped
     command: ["-storageDataPath=/storage", "-retentionPeriod=${HW_RETENTION:-1y}", "-httpListenAddr=:8428"]
     networks: [edge, default]  # edge: for Grafana
@@ -66,7 +66,7 @@ services:
   # Optional: COMPOSE_PROFILES=grafana in .env (System → Grafana, or install.sh) starts it.
   # Reached at https://<homewatch>/grafana/ with the homewatch login; not published on its own port.
   grafana:
-    image: grafana/grafana:13.2.2
+    image: grafana/grafana:13.3.2
     profiles: [grafana]
     restart: unless-stopped
     networks: [edge]  # only this network, which it trusts for the user header (Caddy and homewatch)
