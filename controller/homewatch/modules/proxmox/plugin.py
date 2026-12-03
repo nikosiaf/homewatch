@@ -104,7 +104,12 @@ class ProxmoxModule(PinnedTLS, Module):
     async def read(self, rt, s, now: float) -> None:
         try:
             with_disks = self._slow(s) is None or now - self.disks_ts >= DISK_EVERY
-            snap = await (await self._client(rt, s)).snapshot(with_disks=with_disks, now=now)
+            client = await self._client(rt, s)
+            snap = await client.snapshot(with_disks=with_disks, now=now)
+            if not with_disks and self._booted_since_slow(snap, now):
+                # a node restarted after the kept read: its running kernel (and pending updates) changed, read again
+                with_disks = True
+                snap = await client.snapshot(with_disks=True, now=now)
             if with_disks:
                 self.disks_ts = now
                 self.slow = (s["url"], snap.disks, snap.updates, snap.kernels)
@@ -115,6 +120,17 @@ class ProxmoxModule(PinnedTLS, Module):
         except ApiError as e:
             self.snap, self.error = None, str(e)
             await self.note_changes(rt, s, str(e))
+
+    def _booted_since_slow(self, snap, now: float) -> bool:
+        """Whether an online node started after the kept disk read: uptime says when it booted."""
+        for n in snap.nodes:
+            try:
+                up = float(n.get("uptime") or 0)
+            except (TypeError, ValueError):
+                continue
+            if n.get("status", "online") == "online" and up > 0 and now - up > self.disks_ts:
+                return True
+        return False
 
     def _slow(self, s) -> tuple | None:
         """The kept disks, updates and kernels, if they were read from this address."""

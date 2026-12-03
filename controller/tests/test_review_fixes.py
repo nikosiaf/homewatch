@@ -45,7 +45,7 @@ def defaults(checks):
 # ---- B1. Proxmox: a failed read keeps the disks, updates and kernels of the last disk read ------------------------
 def _proxmox(db, fail_on=()):
     m = ProxmoxModule()
-    calls = {"n": 0, "with_disks": []}
+    calls = {"n": 0, "with_disks": [], "uptime": 1000, "running": "6.8.1-1"}
 
     class FakeClient:
         async def snapshot(self, with_disks=True, now=None):
@@ -54,11 +54,11 @@ def _proxmox(db, fail_on=()):
             if calls["n"] in fail_on:
                 raise PveApiError("can't reach Proxmox (ReadTimeout)")
             s = Snapshot(nodes=[{"node": "pve", "status": "online", "cpu": 0.1, "mem": 1, "maxmem": 2,
-                                 "disk": 1, "maxdisk": 2, "uptime": 1000}])
+                                 "disk": 1, "maxdisk": 2, "uptime": calls["uptime"]}])
             if with_disks:
                 s.disks = {"pve": [{"devpath": "/dev/sda", "health": "FAILED"}]}
                 s.updates = {"pve": [{"package": "pve-manager", "old": "9.0", "new": "9.1"}]}
-                s.kernels = {"pve": {"running": "6.8.1-1", "newest": "6.8.1-1"}}
+                s.kernels = {"pve": {"running": calls["running"], "newest": "6.8.1-1"}}
             return s
 
     async def fake_client(rt, s):
@@ -107,6 +107,20 @@ def test_proxmox_new_address_reads_disks_again(db):
     m.slow = ("https://other:8006",) + m.slow[1:]  # kept from another host: not reused
     run(T0 + 600)
     assert calls["with_disks"] == [True, True]
+
+
+def test_proxmox_reboot_reads_kernel_again(db):
+    m, run, calls = _proxmox(db)
+    calls["running"] = "6.8.0-9"
+    first = run(T0)
+    assert "reboot needed" in first["updates"].detail
+    calls["uptime"], calls["running"] = 120, "6.8.1-1"  # the node rebooted into the new kernel
+    after = run(T0 + 600)
+    assert calls["with_disks"] == [True, False, True]  # the kept slow read is dropped once
+    assert "reboot needed" not in after["updates"].detail
+    calls["uptime"] = 720
+    run(T0 + 1200)
+    assert calls["with_disks"] == [True, False, True, False]  # and not again
 
 
 def test_proxmox_updates_not_read_is_unknown():
