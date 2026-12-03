@@ -364,6 +364,7 @@ def test_incident_and_event_markers_for_grafana(cfg, respx_mock):
     respx_mock.post(f"{base}/api/annotations").mock(side_effect=post)
     respx_mock.patch(url__regex=rf"{base}/api/annotations/\d+").mock(side_effect=patch)
     respx_mock.post(url__regex=r".*/api/v1/admin/tsdb/delete_series").mock(return_value=httpx.Response(204))
+    respx_mock.get(f"{base}/api/annotations").mock(return_value=httpx.Response(200, json=[]))
     inc = rt.db.run("INSERT INTO incidents(site,started,worst) VALUES('home',?,2)", (T0,))
     rt.db.run("INSERT INTO issues(site,check_key,level,worst,started,incident_id,name) "
               "VALUES('home','internet.reachable',2,2,?,?,'Internet reachable')", (T0, inc))
@@ -373,7 +374,7 @@ def test_incident_and_event_markers_for_grafana(cfg, respx_mock):
               "'old',1,?)", (T0 - 40 * 86400, T0))
     assert asyncio.run(markers.sync(rt, now)) == 2
     ev, start = posted
-    assert ev["tags"] == ["homewatch", "event", "ups", "on_battery"] and ev["time"] == int((T0 + 5) * 1000)
+    assert ev["tags"] == ["homewatch", "event", "ups", "on_battery", "device"] and ev["time"] == int((T0 + 5) * 1000)
     assert ev["text"].startswith("apc: UPS on battery at ~")
     assert start["tags"] == ["homewatch", "incident", "ERROR"] and "timeEnd" not in start
     assert "Internet reachable" in start["text"]
@@ -389,8 +390,45 @@ def test_incident_and_event_markers_for_grafana(cfg, respx_mock):
     assert path.endswith("/api/annotations/2") and body["timeEnd"] == int((T0 + 420) * 1000)
     assert "Likely cause: Power cut in the area" in body["text"]
     assert asyncio.run(markers.sync(rt, now)) == 0  # nothing twice
-    assert {a["name"] for a in ANNOTATIONS} == {"Incidents", "Device events"}
+    assert {a["name"] for a in ANNOTATIONS} == {"Incidents: ERROR", "Incidents: WARNING", "Device events", "Port changes"}
     assert overview(set())["annotations"]["list"] == ANNOTATIONS
+
+
+def test_markers_start_off_and_events_go_to_their_layer(cfg, respx_mock):
+    """1.0.13: weeks of markers filled every graph with lines. The layers start off (a toggle each at the top),
+    port changes have their own, and the "back up" events have none: the incident's end shows it."""
+    import asyncio
+    import json
+
+    import httpx
+
+    from homewatch import markers, runtime
+    from homewatch.grafana import ANNOTATIONS
+
+    assert not any(a["enable"] for a in ANNOTATIONS)
+    shown = {t for a in ANNOTATIONS for t in a["target"]["tags"]}
+    assert {"device", "port", "ERROR", "WARNING"} <= shown and "recovery" not in shown
+    assert [markers.layer(k) for k in ("reboot", "port_down", "ppp_up", "gateway_up", "on_mains", "ppp_down")] == [
+        "device", "port", "recovery", "recovery", "recovery", "device"]
+
+    rt = runtime.Runtime.create(cfg)
+    rt.db.set("markers.old_series_deleted", T0)
+    base, patched = rt.cfg.grafana_url, []
+    old = [{"id": 7, "tags": ["homewatch", "event", "mikrotik", "port_down"]},
+           {"id": 8, "tags": ["homewatch", "event", "opnsense", "ppp_up"]},
+           {"id": 9, "tags": ["homewatch", "event", "proxmox", "reboot", "device"]}]  # already tagged
+    respx_mock.get(f"{base}/api/annotations").mock(return_value=httpx.Response(200, json=old))
+
+    def patch(request):
+        patched.append((int(request.url.path.rsplit("/", 1)[1]), json.loads(request.content)["tags"]))
+        return httpx.Response(200, json={})
+
+    respx_mock.patch(url__regex=rf"{base}/api/annotations/\d+").mock(side_effect=patch)
+    assert asyncio.run(markers.sync(rt, T0)) == 2
+    assert patched == [(7, ["homewatch", "event", "mikrotik", "port_down", "port"]),
+                       (8, ["homewatch", "event", "opnsense", "ppp_up", "recovery"])]
+    assert rt.db.get("markers.layers_tagged")
+    assert asyncio.run(markers.sync(rt, T0)) == 0 and len(patched) == 2  # once only
 
 
 def test_ups_watcher_draws_the_power_cut(cfg):

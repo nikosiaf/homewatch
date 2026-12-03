@@ -19,6 +19,30 @@ MARKER = {"X-Webauth-User": "homewatch-markers", "X-Webauth-Role": "Editor"}
 BACKFILL = 30 * 86400  # older events and incidents are not sent (a fresh Grafana gets the last 30 days)
 BATCH = 200  # at most this many per run, so a first back-fill doesn't hold up the checks
 OLD_SERIES = '{__name__=~"hw_event_value|hw_incident_value"}'
+# which dashboard layer a device event belongs to (its kind -> layer tag); any other kind is "device"
+LAYERS = {"port_down": "port", "gateway_up": "recovery", "ppp_up": "recovery", "on_mains": "recovery"}
+
+
+def layer(kind: str) -> str:
+    return LAYERS.get(kind, "device")
+
+
+async def tag_layers(http, base) -> int:
+    """Give the event markers sent before 1.0.13 their layer tag; returns how many were changed."""
+    r = await http.get(f"{base}/api/annotations", headers=MARKER, timeout=30,
+                       params={"tags": ["homewatch", "event"], "matchAny": "false", "type": "annotation", "limit": 10000})
+    r.raise_for_status()
+    n = 0
+    for a in r.json():
+        tags = a.get("tags") or []
+        if len(tags) < 4 or set(tags) & {"device", "port", "recovery"}:
+            continue
+        p = await http.patch(f"{base}/api/annotations/{a['id']}", headers=MARKER, timeout=10,
+                             json={"tags": [*tags, layer(tags[3])]})
+        if p.status_code != 404:
+            p.raise_for_status()
+        n += 1
+    return n
 
 
 def ms(ts: float) -> int:
@@ -49,11 +73,14 @@ async def sync(rt, now: float) -> int:
         except Exception as e:  # noqa: BLE001 - try again at the next run
             log.warning("deleting the old marker series: %s", e)
     try:
+        if not db.get("markers.layers_tagged"):
+            sent += await tag_layers(http, base)
+            db.set("markers.layers_tagged", now)
         for e in db.all("SELECT * FROM events WHERE site=? AND marked=0 ORDER BY ts LIMIT ?", (site, BATCH)):
             if e["ts"] >= now - BACKFILL:
                 at = datetime.fromtimestamp(e["ts"], zone).strftime("%H:%M:%S")
                 r = await http.post(f"{base}/api/annotations", headers=MARKER, timeout=10, json={
-                    "time": ms(e["ts"]), "tags": ["homewatch", "event", e["module"], e["kind"]],
+                    "time": ms(e["ts"]), "tags": ["homewatch", "event", e["module"], e["kind"], layer(e["kind"])],
                     "text": f"{e['device']}: {e['detail']} at {'' if e['exact'] else '~'}{at}"})
                 r.raise_for_status()
                 sent += 1

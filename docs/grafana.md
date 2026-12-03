@@ -15,7 +15,11 @@ you in. homeWatch admins are Grafana admins, viewers can only look.
   and device events as lists.
 - **Markers:** incidents (a red band from start to end, with their checks and likely cause) and device
   events (reboots, resyncs, power cuts, gateway and PPPoE drops) are written to Grafana's own
-  annotations at their exact time, as the Grafana user `homewatch-markers`; every dashboard shows them.
+  annotations at their exact time, as the Grafana user `homewatch-markers`. They start hidden, because
+  over weeks they would fill every graph with lines: the toggles at the top of each dashboard show
+  **Incidents: ERROR**, **Incidents: WARNING**, **Device events** and **Port changes** (switch ports
+  losing link) when you need them. "Back up" events (gateway, PPPoE, mains power) get no lines of their
+  own, because the end of the incident shows them; the Health dashboard still lists every event.
 - **Internet quality:** latency under load (bufferbloat) and its grade, the slowest moment of each
   hour, speed as a share of the line's sync rate, ISP outages and modem events.
 - **Storage forecast** (Overview): days until NAS volumes, backup datastores and Proxmox storage are

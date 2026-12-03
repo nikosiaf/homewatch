@@ -192,13 +192,20 @@ def dashboard(uid, title, panels, desc="", tags=(), time="now-24h"):
 
 
 # markers on every dashboard, from Grafana's own annotations (homeWatch writes them, see markers.py): each
-# incident as a band from start to end, and what the devices did, at their exact time
+# incident as a band from start to end, and what the devices did, at their exact time. Off by default: over
+# weeks they fill every graph with lines; the toggles at the top of each dashboard turn a layer on (1.0.13).
+# Events carry a layer tag (markers.LAYERS): "device" and "port" have a toggle each; "recovery" (back up,
+# back on mains) has none, as the incident's end already shows it.
 GRAFANA_DS = {"type": "datasource", "uid": "grafana"}
 ANNOTATIONS = [
-    {"name": "Incidents", "datasource": GRAFANA_DS, "enable": True, "iconColor": "red",
-     "target": {"type": "tags", "tags": ["homewatch", "incident"], "matchAny": False, "limit": 500}},
-    {"name": "Device events", "datasource": GRAFANA_DS, "enable": True, "iconColor": "orange",
-     "target": {"type": "tags", "tags": ["homewatch", "event"], "matchAny": False, "limit": 1000}},
+    {"name": "Incidents: ERROR", "datasource": GRAFANA_DS, "enable": False, "iconColor": "red",
+     "target": {"type": "tags", "tags": ["homewatch", "incident", "ERROR"], "matchAny": False, "limit": 500}},
+    {"name": "Incidents: WARNING", "datasource": GRAFANA_DS, "enable": False, "iconColor": "yellow",
+     "target": {"type": "tags", "tags": ["homewatch", "incident", "WARNING"], "matchAny": False, "limit": 500}},
+    {"name": "Device events", "datasource": GRAFANA_DS, "enable": False, "iconColor": "orange",
+     "target": {"type": "tags", "tags": ["homewatch", "event", "device"], "matchAny": False, "limit": 1000}},
+    {"name": "Port changes", "datasource": GRAFANA_DS, "enable": False, "iconColor": "blue",
+     "target": {"type": "tags", "tags": ["homewatch", "event", "port"], "matchAny": False, "limit": 1000}},
 ]
 
 
