@@ -20,6 +20,7 @@ log = logging.getLogger("homewatch.mqtt")
 
 SETTINGS = "mqtt"
 SECRET = "mqtt.password"
+COMMAND_GAP = 10  # s, between two "Check now" commands taken from the broker
 PINS = "tls.mqtt"  # {"host:port": {"cert": pinned PEM, "new": PEM presented instead, if it changed}}
 DEFAULTS = {"enabled": False, "host": "", "port": 1883, "username": "", "tls": False, "verify": False,
             "prefix": "homeassistant"}
@@ -78,6 +79,8 @@ class Bridge:
         self.loop: asyncio.AbstractEventLoop | None = None
         self.lock = threading.Lock()
         self.announced = set()
+        self.command_at = -COMMAND_GAP  # monotonic time of the last command taken
+        self.command = None  # its future, while it runs
 
     # ---- topics ---------------------------------------------------------------------------------------------
     @property
@@ -226,8 +229,14 @@ class Bridge:
             self.error = f"disconnected: {reason}"
 
     def _on_message(self, client, userdata, msg):
-        if msg.topic == f"{self.base}/command" and msg.payload == b"check_now" and self.loop is not None:
-            asyncio.run_coroutine_threadsafe(self.rt.check_now(), self.loop)
+        # any client of the broker may publish here: one "Check now" at a time, at most every COMMAND_GAP s
+        if msg.topic != f"{self.base}/command" or msg.payload != b"check_now" or self.loop is None:
+            return
+        now = time.monotonic()
+        if now - self.command_at < COMMAND_GAP or (self.command and not self.command.done()):
+            return
+        self.command_at = now
+        self.command = asyncio.run_coroutine_threadsafe(self.rt.check_now(), self.loop)
 
     # ---- publishing -----------------------------------------------------------------------------------------
     def publish_state(self) -> None:

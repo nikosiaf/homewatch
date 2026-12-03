@@ -16,7 +16,12 @@
 - **Secrets:** passwords, tokens and URLs (including the MQTT password) are encrypted at rest (AES-GCM,
   key from `.env`) and never shown again after saving.
 - **API tokens** are stored only as hashes and can only read. **Buttons in notifications** are random
-  one-time links (stored as hashes, valid 24 hours) that can only snooze or acknowledge one check.
+  one-time links (stored as hashes, valid 24 hours) that can only snooze or acknowledge one check; a link
+  that isn't shaped like one is refused before any page is shown.
+- **MQTT:** any client of your broker can publish to homeWatch's command topic, so it takes only "Check
+  now", one at a time and at most every 10 seconds. Give homeWatch its own broker user.
+- **Browser:** pages are sent with a Content-Security-Policy that allows only homeWatch's own scripts,
+  forms that post only to homeWatch, no framing and no `<base>` or plugins.
 - **Privileges:** each module uses a read-only account where the device has one. The exception is
   OPNsense's DHCP leases for the Map: the only privilege that opens them (Services: Dnsmasq DNS/DHCP:
   Settings) would also allow changing Dnsmasq's settings; homeWatch only reads the leases.
@@ -29,7 +34,7 @@
   works the same way ("Check the broker's certificate"). System lists how each device connection,
   and the MQTT broker's, is protected.
 - **Containers:** image versions are pinned, and the controller runs as a non-root user on a
-  read-only filesystem.
+  read-only filesystem, with every Linux capability dropped and no way to gain privileges.
 
 ---
 

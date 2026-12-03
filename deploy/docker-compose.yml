@@ -41,6 +41,8 @@ services:
       - victoriametrics
     read_only: true
     tmpfs: [/tmp]
+    cap_drop: [ALL]  # runs as an ordinary user and needs no Linux capabilities
+    security_opt: [no-new-privileges:true]
 
   telegraf:
     image: telegraf:1.40.4

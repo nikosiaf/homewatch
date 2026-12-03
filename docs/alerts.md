@@ -37,6 +37,12 @@ Alerting works like this:
   quality and speed, the longest issues, what is still to do and the checks with the most issues.
 - **healthchecks.io heartbeat:** optional. homeWatch pings it after every run, and healthchecks.io
   alerts you when the pings stop (host, power or internet down).
+- **homeWatch's own downtime:** after a restart, a stop longer than 5 minutes (or 2 runs) is reported once,
+  about 5 minutes later, as a WARNING: when checks stopped and started again, whether homeWatch shut down
+  cleanly, whether the machine it runs on restarted, and what the devices did meanwhile (host and firewall
+  restarts, UPS, line). Problems that started and ended while it was stopped can't be seen, so a host
+  restart that takes homeWatch down with everything else still leaves a trace. It is also an event on
+  the History page and in Grafana.
 - **Status page:** a module tile says "No new reading for …" when its device hasn't been read for 3 of
   its read intervals, so old results don't look current.
 - **History** is a timeline of every problem and its return to OK.

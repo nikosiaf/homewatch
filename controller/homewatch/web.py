@@ -448,8 +448,14 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
         return back("/system", msg="Token deleted")
 
     # -- buttons in notifications (actions.py): the link's token is the permission ----------------------
+    def _act_token(token: str) -> bool:  # what actions.make hands out; anything else never reaches a page
+        return 16 <= len(token) <= 128 and all(c.isascii() and (c.isalnum() or c in "-_") for c in token)
+
     @app.get("/act/{token}")
     async def act_page(request: Request, token: str):
+        if not _act_token(token):
+            return PlainTextResponse("This link has expired or is not valid.", status_code=404,
+                                     headers={"Cache-Control": "no-store"})
         return HTMLResponse(
             "<!doctype html><meta name=viewport content='width=device-width'><title>homeWatch</title>"
             "<body style='font-family:system-ui;padding:24px'><p>Do what the notification's button says?</p>"
@@ -460,6 +466,9 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
     async def act_do(request: Request, token: str):
         from . import actions
         rt = rt_of(request)
+        if not _act_token(token):
+            return PlainTextResponse("This link has expired or is not valid.", status_code=404,
+                                     headers={"Cache-Control": "no-store"})
         done, text = actions.use(rt.db, rt.cfg.site, token)
         if done:
             rt.wake.set()

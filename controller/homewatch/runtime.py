@@ -14,7 +14,7 @@ from datetime import datetime
 
 import httpx
 
-from . import __version__, grafana, markers, newdevices, report, todo, topology, versions
+from . import __version__, gaps, grafana, markers, newdevices, report, todo, topology, versions
 from .auth import audit, scrub_audit
 from .config import Config
 from .db import DB
@@ -110,6 +110,7 @@ class Runtime:
     # ---- loops ---------------------------------------------------------------------------
     def start(self) -> None:
         self.migrate_heartbeat()
+        gaps.started(self.db, boot=gaps.boot_time())  # reported a few minutes later, by run_checks
         scrub_audit(self.db)
         self.sync_telegraf()
         from .mqtt import Bridge
@@ -122,6 +123,7 @@ class Runtime:
             self.tasks.append(asyncio.create_task(coro))
 
     async def stop(self) -> None:
+        gaps.stopped(self.db)
         if self.mqtt is not None:
             self.mqtt.stop()
         for t in self.tasks:
@@ -328,10 +330,14 @@ class Runtime:
             events += newdevices.events(self.new_devices, now)
         except Exception:  # noqa: BLE001 - the map is extra; the checks go on without it
             log.exception("topology failed")
+        gap = gaps.due(self.db, self.cfg.site, now)
+        if gap:
+            events.append(gap)
         self.notifier.dispatch(events, self.engine.counts(), now)
         if self.mqtt is not None:
             self.mqtt.publish_events(events)
         self.results, self.last_run = results, now
+        gaps.alive(self.db, now)
         self.write_grafana()
         self.grafana_on = await grafana.running(self.notifier.http, self.cfg.grafana_url)
         # Grafana shows the CONFIRMED level, as the Status page does: a single bad reading that the next one
