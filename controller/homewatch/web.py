@@ -616,6 +616,21 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
         topology.refresh(rt)
         return back("/map", msg=f"{nodes[child]['name']} now hangs off {nodes[parent]['name']}")
 
+    @app.post("/map/forget")
+    async def map_forget(request: Request):
+        """Take an offline device off the map (one that left for good); it comes back if it is seen again."""
+        from . import topology
+        rt = rt_of(request)
+        user = request.state.user
+        form = await form_of(request, user)
+        if form is None:
+            return back("/map", err="Form expired")
+        name = topology.forget(rt.db, str(form.get("node", "")), time.time())
+        if name is None:
+            return back("/map", err="Only an offline device with nothing behind it can be forgotten")
+        audit(rt.db, user.username, "map.forget", name)
+        return back("/map", msg=f"Forgot {name}; it comes back if it is seen on the network again")
+
     @app.post("/map/edges/{eid}/delete")
     async def map_edge_delete(request: Request, eid: int):
         from . import topology

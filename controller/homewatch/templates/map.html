@@ -18,7 +18,10 @@
 
 {% set KIND = {"ups": "UPS", "modem": "ISP modem", "switch": "switch", "ap": "access point", "host": "host", "port": "port",
    "guest": "VM / container", "device": "device", "bluetooth": "Bluetooth", "proxy": "Bluetooth proxy", "integration": "integration"} %}
-{% macro meta(n) %}<span class="nm-meta">{% if n.ip %}<span class="nm-ip">{{ n.ip }}</span>{% endif %}{% if n.mac %}<span class="nm-mac">{{ n.mac }}</span>{% endif %}{% if n.offline and n.last_seen %}<span class="nm-off">offline, last seen {{ n.last_seen | ts }}</span>{% endif %}</span>{% endmacro %}
+{% macro meta(n) %}<span class="nm-meta">{% if n.ip %}<span class="nm-ip">{{ n.ip }}</span>{% endif %}{% if n.mac %}<span class="nm-mac">{{ n.mac }}</span>{% endif %}{% if n.offline and n.last_seen %}<span class="nm-off">offline, last seen {{ n.last_seen | ts }}</span>{% endif %}</span>{{ forget(n) }}{% endmacro %}
+{% macro forget(n) %}{% if n.offline and n.last_seen and n.id and not n.kids and n.kind in ('device', 'proxy', 'bluetooth') %}<form class="inline nm-forget" method="post" action="/map/forget">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="node" value="{{ n.id }}">
+  <button class="secondary small" title="Take it off the map. It comes back if it is seen on the network again.">Forget</button></form>{% endif %}{% endmacro %}
 {% macro through(items) %}{% if items %}<details class="nm-under"><summary>{{ items | length }} through it</summary><ul class="nm-list">
   {% for t in items %}<li class="{{ 'off' if t.offline }}"><b>{{ t.name }}</b> <span class="quiet">{{ KIND.get(t.kind, t.kind) }}{% if t.via and t.via not in ('wired', 'Wi-Fi') %} · {{ t.via }}{% endif %}</span> {{ meta(t) }}
     {{ through(t.through) }}</li>{% endfor %}</ul></details>{% endif %}{% endmacro %}

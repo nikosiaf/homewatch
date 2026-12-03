@@ -21,6 +21,11 @@ network cards every 6 hours); **Scan now** reads them all at once. What can't be
 **Manually set dependencies** (an integration and the bridge it runs through, a device on a switch
 homeWatch doesn't read).
 
+- **Forget:** a device that is offline (in red) and was seen before has a **Forget** button. It takes the device
+  off the Map, including one that UniFi still lists in its 30-day client history. It comes back by itself if it
+  is seen on the network again. Without Forget, an offline device drops off 30 days after it was last seen.
+  Stopped VMs and containers stay as long as they exist in Proxmox, and a device that something still hangs off
+  can't be forgotten.
 - **Root cause:** a problem on a device behind something that has a problem, or that just restarted or
   lost its link, names it. If that parent's problem was already sent, the device's own message is
   left out and listed with the incident when it is over; "a switch or access point restarted and N

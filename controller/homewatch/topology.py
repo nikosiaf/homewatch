@@ -384,6 +384,9 @@ def refresh(rt) -> dict:
     now = time.time()
     seen = rt.db.get("topology.seen") or {}
     nodes = remember(nodes, seen, now)
+    forgotten = rt.db.get(FORGOTTEN) or {}
+    nodes = leave_out(nodes, seen, forgotten, now)
+    rt.db.set(FORGOTTEN, forgotten)
     from . import newdevices
     rt.new_devices = newdevices.update(rt.db, rt.cfg.site, nodes, now,
                                        [mac(c.get("mac")) for c in (uf or {}).get("history", [])])
@@ -428,6 +431,49 @@ def roles(rt) -> dict[str, str]:
             out.setdefault(host, label)
     return out
 KEEP_SEEN = 30 * 86400  # a device that went away stays on the map, in red, under where it was, this long
+FORGOTTEN = "topology.forgotten"  # node id -> when an admin pressed Forget on it
+
+
+def forgettable(n: dict) -> bool:
+    """An offline device that was seen before (not a stopped VM, not a switch or access point) can be forgotten."""
+    return bool(n.get("offline") and n.get("last_seen")) and n["kind"] in ("device", "proxy", "bluetooth")
+
+
+def leave_out(nodes: dict, seen: dict, forgotten: dict, now: float) -> dict:
+    """Leave forgotten devices off the map until they are seen again; then they are back and no longer forgotten.
+    A device that something still hangs off stays. seen and forgotten are updated in place."""
+    parents = {n["parent"] for n in nodes.values() if n["parent"]}
+    for nid, at in list(forgotten.items()):
+        n = nodes.get(nid)
+        if n is None:
+            if now - at > KEEP_SEEN:
+                del forgotten[nid]  # long gone everywhere, UniFi's history included
+            continue
+        if not n.get("offline") or float(n.get("last_seen") or 0) > at:
+            del forgotten[nid]  # seen again since
+            continue
+        if nid in parents:
+            continue
+        del nodes[nid]
+        seen.pop(nid, None)
+    return nodes
+
+
+def forget(db, nid: str, now: float) -> str | None:
+    """Forget one offline device on the stored map; its name, or None when it can't be forgotten."""
+    nodes = load(db)
+    n = nodes.get(nid)
+    if not n or not forgettable(n) or any(x["parent"] == nid for x in nodes.values()):
+        return None
+    forgotten = db.get(FORGOTTEN) or {}
+    forgotten[nid] = now
+    db.set(FORGOTTEN, forgotten)
+    seen = db.get("topology.seen") or {}
+    if seen.pop(nid, None) is not None:
+        db.set("topology.seen", seen)
+    del nodes[nid]
+    db.set("topology.map", nodes)
+    return n["name"] or nid
 
 
 def aps_ports(nodes: dict) -> set[str]:
