@@ -29,10 +29,12 @@ CHECKS = [
     CheckDef("unavailable", "Unavailable entities", "api", warn=1, error=10, editable=("warn", "error"),
              help="Watched entities unavailable for 30 minutes or more."),
     CheckDef("silent", "Silent entities", "api", warn=1, editable=("warn",),
-             help="Watched entities that stopped reporting: homeWatch learns how often each one reports (its first "
-                  "7 days) and names the ones silent for 3 times their usual gap, at least an hour. ERROR when half "
-                  "or more of an integration's watched entities go silent together (a hub, bridge or coordinator "
-                  "that stopped, while Home Assistant still shows their last values)."),
+             help="Watched sensors that stopped reporting: homeWatch learns how often each one reports (its first "
+                  "7 days) and names the ones silent for 3 times their usual gap, at least an hour. Only sensor and "
+                  "climate entities that report at a steady pace are judged (not lights, switches, contacts or "
+                  "phones, which only report when something changes). ERROR when half or more of an integration's "
+                  "judged sensors (at least 3) go silent together: a hub, bridge or coordinator that stopped, "
+                  "while Home Assistant still shows their last values."),
     CheckDef("alarm", "Alarm panels", "api",
              help="Watched alarm panels: ERROR when one is triggered."),
     CheckDef("safety", "Safety sensors", "api",
@@ -66,6 +68,11 @@ FLAP_DAYS = 7
 SILENT_FACTOR = 3  # silent: no report for this many times the entity's usual (95th percentile) gap…
 SILENT_MIN = 3600  # …and at least this long
 GROUP_FACTOR = 2  # an integration counts as silent sooner: half its entities quiet for twice their usual gap
+GROUP_MIN = 3  # …when it has at least this many judged entities (one quiet light in a pair is no outage)
+JUDGED_DOMAINS = ("sensor", "climate")  # entities that report on a schedule; lights, switches, contacts, people
+# and selects only report when something changes, so a long quiet spell is normal for them
+STEADY = 4  # judged only when reports come at a steady pace: 95th percentile gap within this many times the median
+NOT_JUDGED_INTEGRATIONS = ("Mobile App",)  # phones sleep, travel and run flat: their silence is no fault
 LEARN_DAYS, LEARN_GAPS, KEEP_GAPS = 7, 20, 50  # judged only after this long and this many gaps seen
 FULL_EVERY = 30  # minutes between full state reads, which find new entities and new updates
 FULL_MIN, FULL_MAX = 5, 1440
@@ -120,9 +127,10 @@ def flaps(db, site: str, unavailable: set[str], now: float) -> set[str]:
     return {r["entity_id"] for r in rows}
 
 
-def learn(db, site: str, watched: list[dict], now: float) -> dict[str, dict]:
+def learn(db, site: str, watched: list[dict], now: float, ticked: set[str] | None = None) -> dict[str, dict]:
     """Note each watched entity's last report and the gaps between its reports; return entity id ->
-    {age, usual (95th percentile gap), learned}. Entities no longer watched are forgotten."""
+    {age, usual (95th percentile gap), steady, learned}. Only entities no longer ticked are forgotten: one
+    missing from a read (Home Assistant still starting, its integration not loaded yet) keeps what was learned."""
     out = {}
     with db.tx() as t:
         rows = {r["entity_id"]: r for r in t.all("SELECT * FROM entity_seen WHERE site=?", (site,))}
@@ -141,11 +149,14 @@ def learn(db, site: str, watched: list[dict], now: float) -> dict[str, dict]:
                     last = lr
                     t.run("UPDATE entity_seen SET last=?, gaps=? WHERE site=? AND entity_id=?",
                           (last, json.dumps(gaps), site, eid))
-            usual = sorted(gaps)[max(0, int(len(gaps) * 0.95) - 1)] if gaps else None
+            g = sorted(gaps)
+            usual = g[max(0, int(len(g) * 0.95) - 1)] if g else None
             out[eid] = {"age": max(0.0, now - last), "usual": usual,
+                        "steady": bool(g) and usual <= STEADY * max(g[len(g) // 2], 1.0),
                         "learned": len(gaps) >= LEARN_GAPS and now - first >= LEARN_DAYS * 86400}
         for eid in rows:
-            t.run("DELETE FROM entity_seen WHERE site=? AND entity_id=?", (site, eid))
+            if ticked is not None and eid not in ticked:
+                t.run("DELETE FROM entity_seen WHERE site=? AND entity_id=?", (site, eid))
     return out
 
 
@@ -157,25 +168,40 @@ def _short(seconds: float) -> str:
     return f"{seconds / 86400:.0f} days"
 
 
+def judgeable(e: dict) -> bool:
+    """A watched entity whose silence can mean a fault: a sensor or climate entity outside the phone apps."""
+    return _domain(e["entity_id"]) in JUDGED_DOMAINS and e.get("integ") not in NOT_JUDGED_INTEGRATIONS
+
+
+def is_quiet(e: dict, seen: dict[str, dict], factor: float) -> bool:
+    s = seen[e["entity_id"]]
+    return s["age"] > max(factor * (s["usual"] or 0), SILENT_MIN)
+
+
+def judged(watched: list[dict], seen: dict[str, dict]) -> list[dict]:
+    """The watched entities silence is judged on: available, learned, of a scheduled kind, at a steady pace."""
+    return [e for e in watched if e.get("state") not in NOT_READY and e["entity_id"] in seen and judgeable(e)
+            and seen[e["entity_id"]]["learned"] and seen[e["entity_id"]].get("steady", True)]
+
+
 def silent_check(watched: list[dict], seen: dict[str, dict], t: Thresholds):
     """(status, detail, value) for the Silent entities check."""
-    alive = [e for e in watched if e.get("state") not in NOT_READY and e["entity_id"] in seen]
-    learned = [e for e in alive if seen[e["entity_id"]]["learned"]]
+    alive = [e for e in watched if e.get("state") not in NOT_READY and e["entity_id"] in seen and judgeable(e)]
+    learned = judged(watched, seen)
     if not learned:
-        return OK, (f"learning how often the watched entities report ({LEARN_DAYS} days, {LEARN_GAPS} reports each)"
-                    if alive else "no watched entity reports a time"), 0
+        if not alive:
+            return OK, "no watched sensor reports a time", 0
+        if any(not seen[e["entity_id"]]["learned"] for e in alive):
+            return OK, f"learning how often the watched sensors report ({LEARN_DAYS} days, {LEARN_GAPS} reports each)", 0
+        return OK, "no watched sensor reports at a steady pace", 0
 
-    def quiet(e, factor):
-        s = seen[e["entity_id"]]
-        return s["age"] > max(factor * (s["usual"] or 0), SILENT_MIN)
-
-    silent = [e for e in learned if quiet(e, SILENT_FACTOR)]
+    silent = [e for e in learned if is_quiet(e, seen, SILENT_FACTOR)]
     groups = {}
     for e in learned:
         if e.get("integ"):
             groups.setdefault(e["integ"], []).append(e)
-    down = [(g, ents, [e for e in ents if quiet(e, GROUP_FACTOR)]) for g, ents in sorted(groups.items())]
-    down = [(g, ents, q) for g, ents, q in down if len(ents) >= 2 and 2 * len(q) >= len(ents)]
+    down = [(g, ents, [e for e in ents if is_quiet(e, seen, GROUP_FACTOR)]) for g, ents in sorted(groups.items())]
+    down = [(g, ents, q) for g, ents, q in down if len(ents) >= GROUP_MIN and 2 * len(q) >= len(ents)]
     name = lambda e: e.get("name") or e["entity_id"]  # noqa: E731
     if down:
         parts = [f"{g}: {len(q)} of {len(ents)} watched entities silent, longest "
@@ -186,7 +212,7 @@ def silent_check(watched: list[dict], seen: dict[str, dict], t: Thresholds):
         what = ", ".join(f"{name(e)} ({_short(seen[e['entity_id']]['age'])}, usually within "
                          f"{_short(seen[e['entity_id']]['usual'] or 0)})" for e in silent[:5])
         return level(len(silent), t), f"{len(silent)} silent: {what}" + (" …" if len(silent) > 5 else ""), len(silent)
-    return OK, f"{len(learned)} of {len(alive)} watched entities learned, none silent", 0
+    return OK, f"{len(learned)} of {len(alive)} watched sensors judged, none silent", 0
 
 
 def _domain(eid: str) -> str:
@@ -640,7 +666,8 @@ class HomeAssistantModule(ApiModule):
         if self.snap and self.snap_ts != self._flap_ts:
             self._flap_ts = self.snap_ts
             self._flappy = flaps(rt.db, rt.cfg.site, {e["entity_id"] for e in self.snap.get("unavailable", [])}, now)
-            self._seen = learn(rt.db, rt.cfg.site, self.snap.get("watched", []), now)
+            if (self.snap.get("config") or {}).get("state") == "RUNNING":  # not while Home Assistant starts or stops
+                self._seen = learn(rt.db, rt.cfg.site, self.snap.get("watched", []), now, set(settings.get("watch") or []))
         return out
 
     def notice(self, settings):
@@ -789,10 +816,8 @@ class HomeAssistantModule(ApiModule):
                  else f"{len(watched)} watched, none unavailable") + note, n, nodes_of(gone))
             if th["silent"].enabled:
                 st, det, val = silent_check(watched, self._seen, th["silent"])
-                quiet = [e for e in watched if e["entity_id"] in self._seen and st
-                         and self._seen[e["entity_id"]]["learned"]
-                         and self._seen[e["entity_id"]]["age"] > max(GROUP_FACTOR * (self._seen[e["entity_id"]]["usual"] or 0), SILENT_MIN)]
-                add("silent", st, det, val, nodes_of(quiet))
+                hushed = [e for e in judged(watched, self._seen) if st and is_quiet(e, self._seen, GROUP_FACTOR)]
+                add("silent", st, det, val, nodes_of(hushed))
         self._kinds(th, watched, add)
 
         ups = [u for u in snap["updates"] if not u.get("skipped_version") or u["skipped_version"] != u.get("latest_version")]

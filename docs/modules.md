@@ -146,7 +146,7 @@ you last saved the list carry a **new** badge.
   | Check (only listed once such an entity is watched) | WARNING | ERROR |
   |---|---|---|
   | Unavailable entities (30 min or longer) | ≥ 1 | ≥ 10 |
-  | Silent entities (no report for 3 × their usual gap, at least 1 h; learned over their first 7 days) | ≥ 1 | half or more of one integration's watched entities silent together |
+  | Silent entities (sensors with no report for 3 × their usual gap, at least 1 h; learned over their first 7 days) | ≥ 1 | half or more of one integration's judged sensors (at least 3) silent together |
   | Alarm panels | | triggered |
   | Safety sensors (smoke, water / moisture, gas, CO, heat, safety) | | detecting |
   | Tamper sensors | | tampered |
@@ -175,9 +175,12 @@ homeWatch asks whether to keep or delete what it has stored so far.
 **Silent entities.** When a hub, bridge or coordinator stops, Home Assistant keeps showing its
 entities' last values. homeWatch learns how often each watched entity reports (its "last reported"
 time, over its first 7 days) and names the ones silent for 3 times their usual gap, at least an hour;
-half or more of one integration's watched entities silent together is an ERROR. Entities that report
-only when something happens (door contacts) have long gaps and are noticed late; sensors that report
-every few minutes are noticed within the hour.
+half or more of one integration's judged sensors (at least 3) silent together is an ERROR. Only sensor
+and climate entities that report at a steady pace are judged (95 % of their gaps within 4 times the
+usual one). Lights, switches, door contacts and people only report when something happens, and phones
+sleep and travel, so their silence is left out. Sensors that report every few minutes are noticed
+within the hour. What was learned survives Home Assistant restarts; it is forgotten only when you
+untick the entity.
 
 **Flapping entities.** An entity that went unavailable 3 times in 7 days and came back by itself within
 2 hours each time (phone and cloud sensors often do) is named under Unavailable entities but not

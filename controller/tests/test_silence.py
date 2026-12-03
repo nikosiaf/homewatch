@@ -55,7 +55,7 @@ def test_unavailable_entities_are_left_to_the_unavailable_check(db):
 
 
 def test_an_integration_that_stops_is_an_error(db):
-    doors = ["binary_sensor.front", "binary_sensor.back", "binary_sensor.side"]
+    doors = ["sensor.front_temp", "sensor.back_temp", "sensor.side_temp"]
     feed(db, doors, 3600, T0, T0 + 8 * DAY, integ="Zigbee2MQTT")
     last = T0 + 8 * DAY - (8 * DAY) % 3600
     now = last + 2.5 * 3600  # 2.5 h > twice the usual hour, but < 3 times: the group sees it before each entity
@@ -67,8 +67,87 @@ def test_an_integration_that_stops_is_an_error(db):
 
 def test_entities_no_longer_watched_are_forgotten(db):
     feed(db, ["sensor.a", "sensor.b"], 600, T0, T0 + 3600)
-    learn(db, "home", [ent("sensor.a", T0 + 3600)], T0 + 3700)
+    learn(db, "home", [ent("sensor.a", T0 + 3600)], T0 + 3700, ticked={"sensor.a"})
     assert [r["entity_id"] for r in db.all("SELECT entity_id FROM entity_seen")] == ["sensor.a"]
+
+
+def test_an_entity_missing_from_one_read_keeps_what_was_learned(db):
+    """1.0.12: Home Assistant restarting answers 404 for entities not loaded yet; that used to restart their
+    learning at every restart, so with 2-3 restarts a week almost nothing was ever learned."""
+    feed(db, ["sensor.a", "sensor.b"], 600, T0, T0 + 8 * DAY)
+    now = T0 + 8 * DAY + 120
+    learn(db, "home", [ent("sensor.a", now - 60)], now, ticked={"sensor.a", "sensor.b"})  # sensor.b not loaded yet
+    seen = learn(db, "home", [ent("sensor.a", now + 60), ent("sensor.b", now + 60)], now + 120,
+                 ticked={"sensor.a", "sensor.b"})
+    assert seen["sensor.b"]["learned"]
+    row = db.all("SELECT first FROM entity_seen WHERE entity_id='sensor.b'")[0]
+    assert row["first"] == T0
+
+
+def test_only_steady_sensors_are_judged(db):
+    """1.0.12: lights, switches, contacts and phones only report when something changes: no silence alarms for
+    them (LR LED Strips and All Lights were 4 of the first 5 alerts, all false)."""
+    eids = ["light.strip", "switch.fan", "binary_sensor.door", "sensor.phone_pressure", "sensor.temp"]
+    t, start = T0, T0
+    while t <= T0 + 8 * DAY:
+        last = t - (t - start) % 600
+        learn(db, "home", [ent(e, last, "Mobile App" if "phone" in e else "ESPHome") for e in eids], t)
+        t += 120
+    last = T0 + 8 * DAY - (8 * DAY) % 600
+    now = last + 5 * 3600
+    w = [ent(e, last, "Mobile App" if "phone" in e else "ESPHome") for e in eids if e != "sensor.temp"]
+    w.append(ent("sensor.temp", now - 60))
+    seen = learn(db, "home", w, now)
+    status, detail, n = silent_check(w, seen, Thresholds(1, None))
+    assert status == OK and detail == "1 of 1 watched sensors judged, none silent"
+
+
+def test_an_unsteady_sensor_is_not_judged(db):
+    """A power sensor that reports every few minutes while a device runs and hours apart otherwise."""
+    last, gaps = T0, [300] * 15 + [6 * 3600] * 8
+    learn(db, "home", [ent("sensor.power", last)], last)
+    for _ in range(5):
+        for g in gaps:
+            last += g
+            learn(db, "home", [ent("sensor.power", last)], last)
+    now = last + 7 * 3600
+    seen = learn(db, "home", [ent("sensor.power", last)], now)
+    assert seen["sensor.power"]["learned"] and not seen["sensor.power"]["steady"]
+    status, detail, _ = silent_check([ent("sensor.power", last)], seen, Thresholds(1, None))
+    assert status == OK and detail == "no watched sensor reports at a steady pace"
+
+
+def test_an_integration_of_two_is_no_outage(db):
+    """1.0.12: one quiet entity of a pair was an ERROR ("Switch as x: 1 of 2"); now a group needs 3 judged."""
+    pair = ["sensor.x", "sensor.y"]
+    feed(db, pair, 3600, T0, T0 + 8 * DAY, integ="Switch as x")
+    last = T0 + 8 * DAY - (8 * DAY) % 3600
+    now = last + 2.5 * 3600
+    w = [ent("sensor.x", last, "Switch as x"), ent("sensor.y", now - 60, "Switch as x")]
+    seen = learn(db, "home", w, now)
+    assert silent_check(w, seen, Thresholds(1, None))[0] == OK  # 2.5 h < 3 × 1 h: no single one silent either
+
+
+def test_no_learning_while_home_assistant_starts(db, monkeypatch):
+    import asyncio
+    import types
+
+    from homewatch.modules.apibase import ApiModule
+
+    async def nothing(self, rt, settings, now):
+        return {}
+
+    monkeypatch.setattr(ApiModule, "readings", nothing)
+    rt = types.SimpleNamespace(db=db, cfg=types.SimpleNamespace(site="home"))
+    old = (plugin.snap, plugin.snap_ts, plugin._flap_ts, plugin._seen)
+    try:
+        for state, n in (("NOT_RUNNING", 0), ("RUNNING", 1)):
+            plugin.snap = {"config": {"state": state}, "unavailable": [], "watched": [ent("sensor.a", T0)]}
+            plugin.snap_ts, plugin._seen = T0 + n, {}
+            asyncio.run(plugin.readings(rt, {"watch": ["sensor.a"]}, T0 + 60))
+            assert len(db.all("SELECT entity_id FROM entity_seen")) == n
+    finally:
+        plugin.snap, plugin.snap_ts, plugin._flap_ts, plugin._seen = old
 
 
 def test_the_check_runs_with_the_module_and_hides_without_watched_entities():
