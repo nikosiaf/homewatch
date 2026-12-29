@@ -30,8 +30,9 @@ _HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
 
 
 def service_sid(name: str) -> str:
-    """The SID of a service's own account. Windows derives it from the name, so rights can be given to it before
-    the service exists (what "sc.exe showsid" prints)."""
+    """The SID of a service's own account, which Windows derives from the name (what "sc.exe showsid" prints).
+    Windows can only map it to an account once the service exists. Until then it works in an access rule made from
+    the SID itself, not in tools that look the account up, such as icacls."""
     d = hashlib.sha1(name.upper().encode("utf-16-le"), usedforsecurity=False).digest()
     return "S-1-5-80-" + "-".join(str(n) for n in struct.unpack("<5I", d))
 
@@ -95,19 +96,27 @@ _START = """& {
   if (-not [Environment]::Is64BitProcess) { throw 'Run this in the normal (64-bit) PowerShell.' }"""
 
 
-def _folder(extra: str = "") -> str:
-    """The folder of homeWatch's files on the PC: only administrators and SYSTEM may write there."""
+def _folder() -> str:
+    """The folder of homeWatch's files on the PC: only administrators and SYSTEM may write there, and the exporter's
+    account may read. Both commands set the same full list, so they can run in any order and again. Only the access
+    list is written, not the owner. Windows PowerShell has SetAccessControl on the folder, PowerShell 7 beside it."""
     return f"""  $dir = Join-Path $env:ProgramFiles 'homeWatch'
   New-Item -ItemType Directory -Path $dir -Force | Out-Null
-  icacls.exe $dir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F'{extra} | Out-Null
-  if ($LASTEXITCODE -ne 0) {{ throw 'Could not protect the homeWatch folder.' }}"""
+  try {{
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($grant in @('S-1-5-32-544', 'FullControl'), @('S-1-5-18', 'FullControl'), @('{service_sid("windows_exporter")}', 'ReadAndExecute')) {{
+      $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($grant[0]), $grant[1], 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+    }}
+    $folder = [IO.DirectoryInfo]::new($dir)
+    if ($PSVersionTable.PSVersion.Major -ge 6) {{ [IO.FileSystemAclExtensions]::SetAccessControl($folder, $acl) }} else {{ $folder.SetAccessControl($acl) }}
+  }} catch {{ throw "Could not protect the homeWatch folder: $($_.Exception.Message)" }}"""
 
 
 def _install(username: str, hashed: str, port: int, ip: str) -> str:
-    reader = f" '*{service_sid('windows_exporter')}:(OI)(CI)RX'"
     return f"""{_START}
   if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {{ throw 'This installs on 64-bit Intel and AMD PCs only. Nothing was installed.' }}
-{_folder(reader)}
+{_folder()}
 
   # the exporter's certificate, made on this PC and kept when this runs again
   $crt = Join-Path $dir 'tls.crt'; $key = Join-Path $dir 'tls.key'

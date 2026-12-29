@@ -37,7 +37,7 @@ def test_downloads_are_checked_against_a_pinned_hash_before_they_run():
     t = text()["task"]
     with open(commands.TASK_FILE, "rb") as f:
         assert hashlib.sha256(f.read()).hexdigest() in t
-    assert t.index("icacls") < t.index("curl.exe") < t.index("Get-FileHash") < t.index("Register-ScheduledTask")
+    assert t.index("SetAccessControl") < t.index("curl.exe") < t.index("Get-FileHash") < t.index("Register-ScheduledTask")
 
 
 def test_the_exporter_never_runs_without_its_password_and_certificate():
@@ -117,8 +117,33 @@ def test_the_public_script_holds_nothing_secret_and_is_served_as_is(cfg):
     assert os.path.basename(commands.TASK_FILE) == "homewatch-task.ps1"
 
 
-def test_the_service_account_is_known_before_the_service_exists():
+def rights(block):
+    """The folder's access rules: {account's SID: right}."""
+    return dict(re.findall(r"@\('(S-[\d-]+)', '(\w+)'\)", block))
+
+
+def test_the_service_sid_is_never_looked_up_before_the_service_exists():
+    """On a new PC Windows cannot map the SID or the name to an account until the installer has made the service.
+    icacls and an NTAccount both ask for that; a rule made from a SecurityIdentifier does not."""
     # a well-known one: NT SERVICE\TrustedInstaller
     assert commands.service_sid("TrustedInstaller") == "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
     b = text()["install"]
-    assert b.index(commands.service_sid("windows_exporter")) < b.index("tls.key")
+    before = b[:b.index("'/i', ")]
+    assert commands.service_sid("windows_exporter") in before  # the exporter reads its files at its first start
+    for lookup in ("icacls", "NT SERVICE", "NTAccount", "Translate", "Set-Acl"):
+        assert lookup not in before, lookup
+    assert "FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($grant[0])," in before
+
+
+@pytest.mark.parametrize("name", ["install", "task"])
+def test_both_commands_give_the_folder_the_same_rights(name):
+    """Each replaces the whole list, so the order they run in does not matter."""
+    b = text()[name]
+    assert rights(b) == {"S-1-5-32-544": "FullControl", "S-1-5-18": "FullControl",
+                         commands.service_sid("windows_exporter"): "ReadAndExecute"}
+    assert "SetAccessRuleProtection($true, $false)" in b
+
+
+@pytest.mark.parametrize("name", ["install", "task"])
+def test_a_folder_that_cannot_be_protected_says_why(name):
+    assert 'throw "Could not protect the homeWatch folder: $($_.Exception.Message)"' in text()[name]
