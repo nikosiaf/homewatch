@@ -85,6 +85,7 @@ def volumes_full(facts: dict) -> list[tuple[str, float]]:
 def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[CheckResult]:
     """pcs: the watched ones, each {"name", "state": on|off|error, "error", "facts", "read_ts", "since", "down"}."""
     read = [p for p in pcs if p["facts"]]
+    blank = bool(pcs) and not read
     out = []
 
     def add(cid, found: list[tuple[int, str]], fine: str, value=None, unknown=False, **extra):
@@ -172,7 +173,7 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
 
     full = max(((pct, f"{p['name']} {v}") for p in read for v, pct in volumes_full(p["facts"])), default=None)
     add("hardware", each(hardware), f"no problems; fullest drive {full[1]} {full[0]:.0f} %" if full else "no problems",
-        round(full[0], 1) if full else None, unknown=not read)
+        round(full[0], 1) if full else None, unknown=blank)
 
     # ---- security
     def security(f, p):
@@ -203,7 +204,7 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
 
     blind = [p["name"] for p in pcs if not p["facts"] or p["facts"]["task"] is None or p["facts"]["task"]["realtime"] is None]
     add("security", each(security), "no problems found" + (f"; Defender not read: {', '.join(blind)}" if blind else ""),
-        unknown=not read)
+        unknown=blank)
 
     # ---- the Windows release, by today's date
     left = []  # (days left, text)
@@ -218,7 +219,7 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
                                                                     f"gets updates until {nice(end)} ({count(days, 'day')})")))
     warn = th["support"].warn
     add("support", [(ERROR if n < 0 else WARNING, t) for n, t in sorted(left) if n < 0 or (warn is not None and n <= warn)],
-        ", ".join(names) or "not read yet", min(left)[0] if left else None, unknown=not read)
+        ", ".join(names) or "not read yet", min(left)[0] if left else None, unknown=blank)
 
     # ---- stability
     def stability(f, p):
@@ -233,7 +234,7 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         return found
 
     crashes = max((last_day(p, "crashes", n) for p in read for n in (p["facts"]["task"] or {}).get("crashes", {}).values()), default=0)
-    add("stability", each(stability), "no blue screens or repeated crashes", crashes, unknown=not read)
+    add("stability", each(stability), "no blue screens or repeated crashes", crashes, unknown=blank)
 
     # ---- services, only while the PC is on
     def services(f, p):

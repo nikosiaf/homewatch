@@ -262,6 +262,22 @@ def test_online_time_skips_gaps_longer_than_three_reads(rt, pc, monkeypatch, eve
     assert len(asked) == 2 and all(f", {gap})" in q for q in asked)
 
 
+def test_pausing_the_only_pc_closes_its_open_problem(rt, pc):
+    pc.text = METRICS.replace("homewatch_defender_realtime_enabled 1", "homewatch_defender_realtime_enabled 0")
+    add(rt, pc)
+
+    def checked(now):
+        for later in (0, 60):  # a change is confirmed by the next run
+            rt.engine.apply("windows", list(run(rt, now + later).values()), now + later)
+        return [i["check_key"] for i in rt.engine.open_issues()]
+
+    assert "windows.security" in checked(NOW)
+    s = rt.db.get("module.windows")
+    s["pcs"][0]["enabled"] = False
+    rt.db.set("module.windows", s)
+    assert checked(NOW + 300) == []
+
+
 def test_editing_and_moving_a_pc(rt, pc, tmp_path, monkeypatch):
     add(rt, pc)
     run(rt)
