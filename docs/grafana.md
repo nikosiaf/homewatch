@@ -14,7 +14,8 @@ you in. homeWatch admins are Grafana admins, viewers can only look.
   (the internet: the line was up), time to recover per check, the noisiest checks, and the incidents
   and device events as lists.
 - **Markers:** incidents (a red band from start to end, with their checks and likely cause) and device
-  events (reboots, resyncs, power cuts, gateway and PPPoE drops) are written to Grafana's own
+  events (reboots, resyncs, power cuts, gateway and PPPoE drops, Windows and
+  BIOS updates) are written to Grafana's own
   annotations at their exact time, as the Grafana user `homewatch-markers`. They start hidden, because
   over weeks they would fill every graph with lines: the toggles at the top of each dashboard show
   **Incidents: ERROR**, **Incidents: WARNING**, **Device events** and **Port changes** (switch ports

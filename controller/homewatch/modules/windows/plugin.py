@@ -15,7 +15,7 @@ import httpx
 
 from ...auth import audit
 from ...metrics import lines
-from .. import OK, DevEvent
+from .. import DevEvent
 from ..apibase import ApiError, ApiModule, why
 from ..pinning import CHANGED, fetch_certificate, fingerprint, pinned_context
 from . import commands, servicing

@@ -178,4 +178,3 @@ def _task(url: str) -> str:
   Start-ScheduledTask -TaskName 'homeWatch'
   'Done. The first results are there in about a minute.'
 }}"""
-
