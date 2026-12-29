@@ -27,6 +27,10 @@ def apply(db: DB, site: str, module: Module, th: dict[str, Thresholds], results:
         if d is None or r.suppressed_by:
             continue
         row = db.one("SELECT * FROM todos WHERE site=? AND check_key=? AND done IS NULL", (site, r.key))
+        if "quiet" in r.extra:  # (since, status, detail): what counts for a to-do not already open by then
+            since, status, detail = r.extra["quiet"]
+            if row is None or row["first_seen"] >= since:
+                r.status, r.detail = status, detail
         if r.unknown:
             # the source wasn't read: an open to-do is still waiting (its clock goes on), it isn't done
             if row is None:
@@ -39,9 +43,6 @@ def apply(db: DB, site: str, module: Module, th: dict[str, Thresholds], results:
             r.value = 0
             continue
         elif row is None:
-            if "only_if_open" in r.extra:
-                r.status, r.detail, r.value = OK, r.extra["only_if_open"], 0
-                continue
             db.run("INSERT INTO todos(site,check_key,name,item,first_seen,last_seen) VALUES(?,?,?,?,?,?)",
                    (site, r.key, r.name, r.detail, now, now))
             first = now

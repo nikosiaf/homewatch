@@ -130,6 +130,9 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         f"{count(len(on), 'PC')} on, {len(pcs) - len(on)} off" if on else "no PC is on now")
 
     # ---- updates: as of each PC's last reading
+    def reboot(f, p):
+        return [(WARNING, "reboot needed")] if f["task"] and f["task"]["reboot"] else []
+
     def updates(f, p):
         at, found = p["read_ts"], []
         u = f["updates"] or {"pending": [], "installed": None}
@@ -137,8 +140,7 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         late = [a for a in ages if a > UPDATE_DAYS * DAY]
         if late:
             found.append((WARNING, f"{count(len(late), 'security update')} waiting {max(late) / DAY:.0f} days"))
-        if f["task"] and f["task"]["reboot"]:
-            found.append((WARNING, "reboot needed"))
+        found += reboot(f, p)
         if u["installed"] and at - u["installed"] > INSTALL_DAYS * DAY:
             found.append((WARNING, f"nothing installed for {(at - u['installed']) / DAY:.0f} days"))
         return found
@@ -146,8 +148,13 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
     todo = each(updates)
     unknown = [p["name"] for p in pcs if not (p["facts"] and p["facts"]["updates"])]
     coming = f"next updates {nice(servicing.next_patch_tuesday(day(now)))}"
-    quiet = servicing.just_released(day(now)) and not any((p["facts"]["task"] or {}).get("reboot") for p in read)
-    extra = {"only_if_open": f"not counted in the days after a Patch Tuesday; {coming}"} if quiet and todo else {}
+    extra = {}
+    if todo and servicing.just_released(day(now)):
+        tuesday = servicing.patch_tuesday(day(now).year, day(now).month)
+        since = datetime(tuesday.year, tuesday.month, tuesday.day, tzinfo=timezone.utc).timestamp()
+        only = "; ".join(t for _, t in each(reboot))
+        extra = {"quiet": (since, WARNING if only else OK,
+                           f"{only or 'not counted in the days after a Patch Tuesday'}; {coming}")}
     add("updates", [(lv, t) for lv, t in todo[:-1]] + [(lv, f"{t}; {coming}") for lv, t in todo[-1:]],
         ("not read: " + ", ".join(unknown) if unknown else f"up to date; {coming}"),
         unknown=bool(unknown) and len(unknown) == len(pcs), **extra)

@@ -26,6 +26,7 @@ PORT = 9182
 CONNECT_S = 5  # a PC on the home network answers at once, or it is off
 READ_S = 30  # the first reading after a start can take a while
 MAX_PCS = 50
+BOOT_JITTER_S = 10  # the reported start time may move a little without a restart
 # errors that mean "nothing is there now": switched off, asleep, cable out
 _ABSENT = {errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN, errno.ETIMEDOUT}
 
@@ -254,8 +255,10 @@ class WindowsModule(ApiModule):
             if k.get("back", 0) is None:
                 k = k | {"back": now}
             was = k["facts"] or {}
+            a, b = was.get("boot"), facts["boot"]
+            old = was.get("cpu_time") if a and b and abs(b - a) < BOOT_JITTER_S else None
             facts = carry(was, facts)
-            old, start = was.get("cpu_time"), max(facts["boot"] or 0, k.get("back") or 0)
+            start = max(facts["boot"] or 0, k.get("back") or 0)
             k = k | {"facts": facts, "read_ts": now, "cpu": busy(old, facts["cpu_time"]),
                      # a service that wasn't running before the PC started or came back gets the time from then
                      "down": {s: max(k["down"].get(s, now), min(start, now)) for s, st in facts["services"].items()
@@ -477,8 +480,8 @@ class WindowsModule(ApiModule):
 
 
 def busy(old: dict | None, new: dict | None) -> float | None:
-    """CPU use in percent between two readings; None across a restart (the counters start again)."""
-    if not old or not new or new["total"] <= old["total"] or new["idle"] < old["idle"]:
+    """CPU use in percent between two readings of the same start of the PC."""
+    if not old or not new or new["total"] <= old["total"]:
         return None
     return round(min(100.0, max(0.0, 100 * (1 - (new["idle"] - old["idle"]) / (new["total"] - old["total"])))), 1)
 

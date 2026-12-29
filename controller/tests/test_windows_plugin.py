@@ -214,6 +214,18 @@ def test_metrics_for_grafana_without_serial_or_uuid(rt, pc, monkeypatch):
     assert "online=0.0" in one and "cpu_percent" not in one
 
 
+def test_no_processor_use_across_a_restart(rt, pc):
+    add(rt, pc)
+    run(rt)
+    pc.text = METRICS.replace("windows_system_boot_time_timestamp 1.7999e+09", "windows_system_boot_time_timestamp 1.79999e+09") \
+        .replace('mode="idle"} 900', 'mode="idle"} 4500')
+    run(rt, NOW + 300)
+    assert rt.win.snap["pcs"][0]["cpu"] is None
+    pc.text = pc.text.replace('mode="idle"} 4500', 'mode="idle"} 4575').replace('mode="user"} 60', 'mode="user"} 85')
+    run(rt, NOW + 600)
+    assert rt.win.snap["pcs"][0]["cpu"] == 25.0
+
+
 def test_serial_and_uuid_stay_inside(rt, pc):
     add(rt, pc)
     res = run(rt)

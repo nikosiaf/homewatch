@@ -129,6 +129,23 @@ def test_reboot_needed_shows_at_once_also_after_a_patch_tuesday():
     assert r.status == WARNING and "desk: reboot needed" in r.detail
 
 
+def test_a_reboot_in_the_quiet_days_does_not_start_the_clocks(cfg):
+    rt = Runtime.create(cfg)
+    th = {d.id: Thresholds(d.warn, d.error) for d in CHECKS}
+
+    def item(at):
+        desk = pc(at=at, task={"reboot": ["windows_update"]})
+        lab = pc("lab", at=at, updates={"pending": [security_update(38, at)], "installed": at - 40 * DAY})
+        todo.apply(rt.db, cfg.site, WindowsModule(), th, [run(desk, lab, now=at)["updates"]], at)
+        (row,) = todo.open_items(rt.db, cfg.site)
+        return row["item"]
+
+    for at in (NOW, NOW + 3600):
+        assert "desk: reboot needed" in item(at) and "lab" not in item(at)
+    assert "lab: 1 security update" in item(LATER) and "nothing installed" in item(LATER)
+    assert "lab: 1 security update" in item(NOW + 28 * DAY)  # open since before these quiet days
+
+
 def test_unread_updates_are_unknown():
     r = run(pc(updates=None))["updates"]
     assert r.status == OK and r.unknown and "desk" in r.detail
