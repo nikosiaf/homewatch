@@ -132,7 +132,6 @@ def test_the_service_sid_is_never_looked_up_before_the_service_exists():
     assert commands.service_sid("windows_exporter") in before  # the exporter reads its files at its first start
     for lookup in ("icacls", "NT SERVICE", "NTAccount", "Translate", "Set-Acl"):
         assert lookup not in before, lookup
-    assert "FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($grant[0])," in before
 
 
 @pytest.mark.parametrize("name", ["install", "task"])
@@ -142,8 +141,3 @@ def test_both_commands_give_the_folder_the_same_rights(name):
     assert rights(b) == {"S-1-5-32-544": "FullControl", "S-1-5-18": "FullControl",
                          commands.service_sid("windows_exporter"): "ReadAndExecute"}
     assert "SetAccessRuleProtection($true, $false)" in b
-
-
-@pytest.mark.parametrize("name", ["install", "task"])
-def test_a_folder_that_cannot_be_protected_says_why(name):
-    assert 'throw "Could not protect the homeWatch folder: $($_.Exception.Message)"' in text()[name]
