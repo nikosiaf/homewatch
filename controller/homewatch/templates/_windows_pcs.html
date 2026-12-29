@@ -1,0 +1,29 @@
+{# The Windows module's own boxes: all PCs, then a card per PC. Serial number and UUID are shown here only. #}
+{% macro val(v, kind) %}{% if v is none or v == '' or v is undefined %}–{% elif kind == 'ts' %}{{ v | ts }}{% elif kind == 'date' %}{{ v | ts('%d %b %Y') }}{% elif kind == 'since' %}{{ (now_ts - v) | dur }}{% else %}{{ v }}{% endif %}{% endmacro %}
+{% macro state(p) %}{% if p.state == 'on' %}<span class="badge s0">ON</span>{% elif p.state == 'error' %}<span class="badge s2">CAN'T READ</span>{% elif p.state == 'paused' %}<span class="badge mute">PAUSED</span>{% elif p.state == 'off' %}<span class="badge mute">OFF</span>{% else %}<span class="quiet">not read yet</span>{% endif %}{% endmacro %}
+<div class="card" id="pcs">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+    <h2 style="margin:0">PCs</h2><a class="button" href="{{ module.add_url }}">Add PC</a></div>
+  <div class="scroll"><table>
+    <tr><th>Name</th><th>Now</th><th>Address</th><th>Model</th><th>Windows</th><th>BIOS</th><th>Last read</th><th></th></tr>
+    {% for p in pcs %}<tr><td>{% if p.info %}<a href="#pc-{{ loop.index }}">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}</td><td>{{ state(p) }}</td><td>{{ p.host }}</td><td>{{ p.model or '–' }}</td>
+      <td>{{ p.windows or '–' }}</td><td>{{ p.bios or '–' }}</td><td>{{ p.seen | ts if p.seen else '–' }}</td>
+      <td><a href="{{ module.add_url }}?addr={{ p.addr | urlencode }}">Edit</a></td></tr>
+      {% if p.error %}<tr><td colspan="8" style="color:var(--err)">{{ p.name }}: {{ p.error }}</td></tr>{% endif %}{% endfor %}
+  </table></div>
+</div>
+{% for p in pcs if p.info %}
+<div class="card" id="pc-{{ pcs.index(p) + 1 }}">
+  <h2 style="margin-top:0">{{ p.name }} {{ state(p) }} <span class="quiet small">{% if p.state != 'on' %}as last read {% endif %}{{ p.seen | ts }}</span></h2>
+  <div class="pc-info">
+  {% for heading, rows in p.info %}<fieldset class="reading"><legend>{{ heading }}</legend>
+    <dl>{% for label, v, kind in rows %}<dt>{{ label }}</dt><dd>{{ val(v, kind) }}</dd>{% endfor %}</dl></fieldset>{% endfor %}
+  </div>
+  <fieldset class="reading"><legend>Disks</legend><div class="scroll"><table>
+    <tr><th>Disk</th><th>Size</th><th>State</th><th>Wear</th><th>Temperature</th><th>Read errors</th><th>Hours on</th></tr>
+    {% for d in p.disks %}<tr><td>{{ d.name }}</td><td>{{ d.size or '–' }}</td><td>{{ d.state or '–' }}</td>
+      <td>{{ '%.0f %%' | format(d.wear) if d.wear is not none else '–' }}</td><td>{{ '%.0f °C' | format(d.temp) if d.temp is not none else '–' }}</td>
+      <td>{{ '%.0f' | format(d.errors) if d.errors is not none else '–' }}</td><td>{{ '%.0f' | format(d.hours) if d.hours is not none else '–' }}</td></tr>{% endfor %}
+  </table></div></fieldset>
+</div>
+{% endfor %}

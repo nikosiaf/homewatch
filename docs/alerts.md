@@ -18,7 +18,7 @@ Alerting works like this:
   planned: it isn't counted, and problems around it are put down to the planned update. When the version
   before or after the reboot isn't known, it counts as an ordinary reboot.
 - **To do instead of problems:** updates and firmware (Home Assistant, Proxmox VE, PBS, DSM, UniFi,
-  RouterOS and RouterBOOT, OPNsense, Docker hosts) are listed under To do on the Status page and in the
+  RouterOS and RouterBOOT, OPNsense, Docker hosts, Windows PCs) are listed under To do on the Status page and in the
   weekly report. They become a WARNING only after waiting 14 days (7 for OPNsense and RouterOS); the limit
   is editable per check. A to-do is done when its source reports it up to date; while the source can't be
   read, it stays open and keeps its waiting time.
@@ -45,7 +45,7 @@ Alerting works like this:
   the History page and in Grafana.
 - **Status page:** a module tile says "No new reading for …" when its device hasn't been read for 3 of
   its read intervals, so old results don't look current.
-- **History** is a timeline of every problem and its return to OK.
+- **History** is a timeline of every problem and its return to OK, with the Windows and BIOS updates of your PCs.
 - **Report** (History → Report for any period): the internet line over the days you pick (last 7 or 30
   days, the previous month, or any dates up to 400 days), made when you open it. It has availability
   with how much of the time was monitored, every outage with its likely cause and the totals split into

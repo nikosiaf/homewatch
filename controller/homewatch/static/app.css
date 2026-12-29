@@ -470,6 +470,7 @@ button.nm-box .nm-more::after { content: " ▸"; } button.nm-box[aria-expanded="
 .nm-box.k-switch { border-left-color: var(--accent); } .nm-box.k-ap { border-left-color: #14b8a6; }
 .nm-box.k-proxy { border-left-color: #6366f1; }
 .nm-box.off, .nm-off { color: var(--err); } .nm-box.off { border-color: var(--err); }
+.nm-box.resting, .netmap li.resting { color: var(--quiet); } .nm-box.resting { border-style: dashed; }  /* a PC that is off */
 .nm-port { position: absolute; top: -9px; right: 8px; font-size: 11px; background: var(--card); padding: 0 4px; color: var(--quiet); }
 .nm-ip { font-family: var(--mono, monospace); } .nm-meta { font-size: 12px; color: var(--quiet); }
 .nm-box.off .nm-meta { color: var(--err); } .nm-more { color: var(--accent); }
@@ -503,3 +504,10 @@ button.nm-box .nm-more::after { content: " ▸"; } button.nm-box[aria-expanded="
   a { color: inherit; text-decoration: none; }
 }
 .nm-forget { display: inline-block; margin-top: 4px; } .nm-forget button { padding: 2px 8px; font-size: 12px; }
+
+/* Windows PCs: the info card's lists side by side, and commands to copy */
+.pc-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 0 16px; }
+.pc-info dl { display: grid; grid-template-columns: minmax(110px, auto) 1fr; gap: 4px 12px; margin: 0; }
+.pc-info dt { color: var(--quiet); } .pc-info dd { margin: 0; overflow-wrap: anywhere; }
+.copybox { position: relative; } .copybox pre.code { max-height: 260px; overflow: auto; padding-right: 76px; }
+.copybox button { position: absolute; top: 8px; right: 18px; z-index: 1; }

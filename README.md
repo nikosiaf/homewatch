@@ -44,8 +44,8 @@ dashboards are already built and waiting. Everything runs on one small Docker ho
 - **Plain-language checks**: every check has adjustable WARNING and ERROR limits and a "what to do" hint.
 - **Incidents with a likely cause**: problems within 30 minutes of each other become one incident with a timeline; device events (reboots, DSL resyncs, running on battery) explain what happened.
 - **Read-only by design**: every module reads through a read-only account, token or proxy. Passwords and tokens are stored encrypted and never shown again.
-- **Eleven modules**: internet line, ISP modem, Proxmox VE, OPNsense, Home Assistant, Synology, MikroTik, UniFi, Proxmox Backup Server, UPS (NUT) and Docker hosts.
-- **Ready-made Grafana dashboards** (optional): 14 dashboards built for you, with a year of history and incident markers. [More below](#grafana-dashboards).
+- **Twelve modules**: internet line, ISP modem, Proxmox VE, OPNsense, Home Assistant, Synology, MikroTik, UniFi, Proxmox Backup Server, UPS (NUT), Docker hosts and Windows PCs.
+- **Ready-made Grafana dashboards** (optional): 15 dashboards built for you, with a year of history and incident markers. [More below](#grafana-dashboards).
 - **Network map**: how your devices are connected, built from what the modules read, with root causes and newly seen devices highlighted.
 - **To do, not alarms**: updates and firmware waiting on your devices are listed, and only become a warning after 14 days.
 - **Alerts wherever you are**: Telegram, ntfy (with snooze and acknowledge buttons), email and webhooks, plus quiet hours, an offline queue, a weekly report and a healthchecks.io heartbeat.
@@ -70,7 +70,7 @@ keeps: a year of it by default.
   </tr>
 </table>
 
-- **14 dashboards, ready to browse**: Overview, Health, Internet, Modem line, Proxmox VE, OPNsense, Home Assistant, Home Assistant Entity explorer, Synology, MikroTik, UniFi, Proxmox Backup Server, UPS and Docker. One appears for each module you turn on.
+- **15 dashboards, ready to browse**: Overview, Health, Internet, Modem line, Proxmox VE, OPNsense, Home Assistant, Home Assistant Entity explorer, Synology, MikroTik, UniFi, Proxmox Backup Server, UPS, Docker and Windows. One appears for each module you turn on.
 - **A year of history**: every device, port, guest, disk and Home Assistant entity you choose. Zoom out to last month or last year, or into the minutes around an outage.
 - **Incidents and events on every graph**: incidents show as a red band from start to end, with their likely cause, and reboots, DSL resyncs, power cuts and gateway drops are marked at their exact time.
 - **Health at a glance**: each module's status over time, how much of the last 30 days each device could be read, time to recover per check and the noisiest checks.
@@ -94,6 +94,7 @@ Grafana needs about 2 GB of disk and 150 MB of memory. Details: [docs/grafana.md
 | [Proxmox Backup Server](docs/modules.md#proxmox-backup-server-module-optional) | datastores, backups, verify / prune / GC jobs, updates | API token with the Audit role |
 | [UPS](docs/modules.md#ups-module-optional) | mains power, battery, runtime, load | a NUT server on your network |
 | [Docker hosts](docs/modules.md#docker-hosts-module-optional) | containers, crash loops, health checks, OS updates | read-only socket proxy (node_exporter optional) |
+| [Windows PCs](docs/modules.md#windows-pcs-module-optional) | updates, disks, security settings, crashes, end of support, services | windows_exporter with a password, and a read-only script on the PC |
 
 ## Install
 

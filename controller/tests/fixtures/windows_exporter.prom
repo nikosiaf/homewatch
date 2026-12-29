@@ -1,0 +1,99 @@
+# Built from the documented metrics of windows_exporter v0.32.2 (docs/collector.*.md) plus homeWatch's own
+# textfile metrics. Example values only: no real PC was read for this file.
+# HELP windows_cpu_info Labelled CPU information as provided by Win32_Processor
+# TYPE windows_cpu_info gauge
+windows_cpu_info{architecture="9",description="AMD64 Family 25 Model 33 Stepping 2",device_id="CPU0",family="107",name="Example CPU 8-Core Processor   "} 1
+windows_cpu_info_core{device_id="CPU0"} 8
+windows_cpu_info_logical_processor{device_id="CPU0"} 16
+windows_cpu_info_thread{device_id="CPU0"} 16
+windows_cpu_time_seconds_total{core="0,0",mode="dpc"} 1
+windows_cpu_time_seconds_total{core="0,0",mode="idle"} 900
+windows_cpu_time_seconds_total{core="0,0",mode="interrupt"} 1
+windows_cpu_time_seconds_total{core="0,0",mode="privileged"} 40
+windows_cpu_time_seconds_total{core="0,0",mode="user"} 60
+windows_diskdrive_info{caption="Example SSD 1TB",device_id="PHYSICALDRIVE0",model="Example SSD 1TB"} 1
+windows_diskdrive_size_bytes{device_id="PHYSICALDRIVE0"} 1.000202273e+12
+windows_diskdrive_status{device_id="PHYSICALDRIVE0",status="Degraded"} 0
+windows_diskdrive_status{device_id="PHYSICALDRIVE0",status="OK"} 1
+windows_diskdrive_status{device_id="PHYSICALDRIVE0",status="Pred Fail"} 0
+windows_dmi_info{bios_date="03/05/2026",bios_release="1.7",bios_vendor="Example BIOS",bios_version="1.07",board_asset_tag="",board_name="EX-100",board_serial="BOARD-SERIAL-EXAMPLE",board_vendor="Example Boards",board_version="Default string",chassis_asset_tag="",chassis_serial="",chassis_vendor="",chassis_version="",product_family="Not Specified",product_name="Mini 100",product_serial="PC-SERIAL-EXAMPLE",product_sku="Default string",product_uuid="00000000-1111-2222-3333-444444444444",product_version="",system_vendor="Example \"Systems\""} 1
+windows_exporter_collector_success{collector="cpu"} 1
+windows_exporter_collector_success{collector="cpu_info"} 1
+windows_exporter_collector_success{collector="diskdrive"} 1
+windows_exporter_collector_success{collector="dmi"} 1
+windows_exporter_collector_success{collector="license"} 1
+windows_exporter_collector_success{collector="logical_disk"} 1
+windows_exporter_collector_success{collector="memory"} 1
+windows_exporter_collector_success{collector="os"} 1
+windows_exporter_collector_success{collector="service"} 1
+windows_exporter_collector_success{collector="system"} 1
+windows_exporter_collector_success{collector="textfile"} 1
+windows_exporter_collector_success{collector="update"} 1
+windows_license_status{state="genuine"} 1
+windows_license_status{state="invalid_license"} 0
+windows_license_status{state="last"} 0
+windows_license_status{state="offline"} 0
+windows_license_status{state="tampered"} 0
+windows_logical_disk_bitlocker_status{status="off",volume="C:"} 0
+windows_logical_disk_bitlocker_status{status="on",volume="C:"} 1
+windows_logical_disk_free_bytes{volume="C:"} 4e+11
+windows_logical_disk_free_bytes{volume="HarddiskVolume3"} 1e+06
+windows_logical_disk_info{disk="0",filesystem="NTFS",serial_number="0A1B2C3D",type="fixed",volume="C:",volume_name="Windows"} 1
+windows_logical_disk_info{disk="0",filesystem="NTFS",serial_number="0A1B2C3E",type="fixed",volume="HarddiskVolume3",volume_name=""} 1
+windows_logical_disk_info{disk="",filesystem="CDFS",serial_number="0A1B2C3F",type="cdrom",volume="E:",volume_name="DVD"} 1
+windows_logical_disk_free_bytes{volume="E:"} 0
+windows_logical_disk_size_bytes{volume="C:"} 1e+12
+windows_logical_disk_size_bytes{volume="E:"} 4e+09
+windows_logical_disk_size_bytes{volume="HarddiskVolume3"} 1e+08
+windows_memory_available_bytes 8e+09
+windows_memory_physical_free_bytes 2e+09
+windows_memory_physical_total_bytes 3.2e+10
+windows_os_hostname{domain="",fqdn="DESK-PC",hostname="DESK-PC"} 1
+windows_os_info{build_number="26200",installation_type="Client",major_version="10",minor_version="0",product="Windows 11 Pro",revision="10253",version="10.0.26200"} 1
+windows_os_install_time_timestamp_seconds 1.76e+09
+windows_service_info{delayed_start="false",display_name="HASS.Agent Satellite Service",path_name="C:\\Program Files\\Example\\svc.exe",run_as="LocalSystem",service="hass.agent.svc",trigger_start="false"} 1
+windows_service_info{delayed_start="false",display_name="Print Spooler",path_name="C:\\WINDOWS\\System32\\spoolsv.exe",run_as="LocalSystem",service="Spooler",trigger_start="false"} 1
+windows_service_state{service="Spooler",state="running"} 0
+windows_service_state{service="Spooler",state="stopped"} 1
+windows_service_state{service="hass.agent.svc",state="running"} 1
+windows_service_state{service="hass.agent.svc",state="stopped"} 0
+windows_system_boot_time_timestamp 1.7999e+09
+windows_textfile_mtime_seconds{file="C:\\Program Files\\windows_exporter\\textfile_inputs\\homewatch.prom"} 1.7999997e+09
+windows_update_last_installation_success_timestamp_seconds 1.7995e+09
+windows_update_last_search_success_timestamp_seconds 1.7999e+09
+windows_update_pending_info{category="Definition Updates",deployment_action="installation",id="a",revision="200",severity="",title="Security Intelligence Update for Microsoft Defender Antivirus - KB0000001"} 1
+windows_update_pending_info{category="Updates",deployment_action="optional_installation",id="b",revision="1",severity="",title="2027-01 Preview Update (KB0000002) (26200.10300)"} 1
+windows_update_pending_published_timestamp{id="a",revision="200"} 1.79999e+09
+windows_update_pending_published_timestamp{id="b",revision="1"} 1.79e+09
+windows_update_scrape_timestamp_seconds 1.79999e+09
+homewatch_task_timestamp_seconds 1799999700
+homewatch_task_section_success{section="defender"} 1
+homewatch_task_section_success{section="tpm"} 1
+homewatch_defender_realtime_enabled 1
+homewatch_defender_running_mode_info{mode="Normal"} 1
+homewatch_defender_signature_timestamp_seconds 1799990000
+homewatch_defender_threats{state="active"} 0
+homewatch_defender_threats{state="detected_24h"} 0
+homewatch_firewall_profile_enabled{profile="Domain"} 1
+homewatch_firewall_profile_enabled{profile="Private"} 1
+homewatch_firewall_profile_enabled{profile="Public"} 1
+homewatch_whea_errors_24h 0
+homewatch_unexpected_shutdowns_24h 0
+homewatch_blue_screens_24h 0
+homewatch_app_crashes_24h{app="example.exe"} 1
+homewatch_device_problem{device="Example Adapter",code="28"} 0
+homewatch_disk_wear_percent{disk="0",model="Example SSD 1TB"} 3
+homewatch_disk_temperature_celsius{disk="0",model="Example SSD 1TB"} 41
+homewatch_disk_read_errors_uncorrected{disk="0",model="Example SSD 1TB"} 0
+homewatch_disk_power_on_hours{disk="0",model="Example SSD 1TB"} 2100
+homewatch_disk_temperature_celsius{disk="1",model="Example USB"} 0
+homewatch_secure_boot_enabled 1
+homewatch_tpm_present 1
+homewatch_tpm_ready 1
+homewatch_smb1_enabled 0
+homewatch_remote_desktop_enabled 1
+homewatch_uac_enabled 1
+homewatch_failed_logins_15m 0
+homewatch_reboot_required{reason="component_servicing"} 0
+homewatch_reboot_required{reason="windows_update"} 0
+homewatch_reboot_required{reason="computer_rename"} 0

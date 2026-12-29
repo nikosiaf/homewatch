@@ -29,6 +29,7 @@ from . import runbooks
 from .engine import DEFAULT_TIMING, thresholds, timing, tz
 from .modules import CATALOG, LEVEL_WORD, OK
 from .modules.registry import MODULES
+from .modules.windows.commands import TASK_PATH as WINDOWS_TASK
 from .notify import (COMING_SOON, KINDS, PROVIDERS, Message, channel_private, channel_secret, forget_channel, full_config,
                      private_fields, quiet_error, split_config, store_private)
 from .runtime import Runtime
@@ -805,6 +806,12 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
                 events.append({"ts": i["resolved"], "kind": "off" if off else "ok", "level": OK,
                                "key": i["check_key"], "detail": i["resolved_detail"],
                                "after": i["resolved"] - i["started"]})
+        if level not in ("1", "2"):  # what changed on a device: a Windows or BIOS update; no problem in itself
+            events += [{"ts": e["ts"], "kind": "update", "level": OK, "key": f"{e['module']}.update", "device": e["device"],
+                        "detail": e["detail"]}
+                       for e in rt.db.all("SELECT ts, module, device, detail FROM events WHERE site=? AND kind='update' AND ts>? "
+                                          f"ORDER BY ts DESC LIMIT {HISTORY_ROWS}", (rt.cfg.site, since))
+                       if module not in MODULES or e["module"] == module]
         events = [e for e in events if e["ts"] > since or e.get("open_for") is not None]
         events.sort(key=lambda e: e["ts"], reverse=True)
         from .report import availability
@@ -926,6 +933,52 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
             return back(f"/modules/{mid}", msg="Connected. The first checks run within 2 minutes.")
         removed = mid == "speedport" and not form.get("model") and not m.page_ctx(rt)["configured"]
         return back(f"/modules/{mid}", msg="Modem removed" if removed else "Saved")
+
+    @app.get("/modules/windows/pc")
+    async def windows_pc(request: Request, addr: str = ""):
+        pc = MODULES["windows"].pc_form(rt_of(request), addr)
+        if pc is None:
+            return back("/modules/windows", err="There is no such PC")
+        if not addr:
+            pc["password"] = pysecrets.token_urlsafe(18)
+        return windows_pc_page(request, pc)
+
+    def windows_pc_page(request: Request, pc: dict, problem: str = ""):
+        return page(request, "windows_pc.html", request.state.user, csrf=request.state.user.csrf, pc=pc, problem=problem)
+
+    @app.post("/modules/windows/pc")
+    async def windows_pc_save(request: Request):
+        form = await form_of(request, request.state.user)
+        if form is None:
+            return back("/modules/windows", err="Form expired, please try again")
+        err = await MODULES["windows"].save_pc(rt_of(request), form, request.state.user)
+        if not err:
+            return back("/modules/windows", msg="Saved. It is read within 2 minutes.")
+        # shown again here and not after a redirect: the password in it must not be lost, nor stored
+        typed = {k: str(form.get(k, "")) for k in ("addr", "name", "host", "port", "username", "password", "services", "hw_ip", "hw_url")}
+        return windows_pc_page(request, typed | {"enabled": form.get("enabled") == "on"}, err)
+
+    @app.post("/modules/windows/pc/commands")
+    async def windows_pc_commands(request: Request):
+        form = await form_of(request, request.state.user)
+        blocks, err = (MODULES["windows"].install_commands(rt_of(request), form) if form is not None
+                       else ({}, "Form expired, reload the page"))
+        return page(request, "_windows_commands.html", request.state.user, blocks=blocks, error=err, script=WINDOWS_TASK)
+
+    @app.post("/modules/windows/pc/test")
+    async def windows_pc_test(request: Request):
+        form = await form_of(request, request.state.user)
+        result = (await MODULES["windows"].test_pc(rt_of(request), form) if form is not None
+                  else {"error": "Form expired, reload the page"})
+        return page(request, "_windows_test.html", request.state.user, r=result)
+
+    @app.post("/modules/windows/pc/remove")
+    async def windows_pc_remove(request: Request):
+        form = await form_of(request, request.state.user)
+        if form is None:
+            return back("/modules/windows", err="Form expired, please try again")
+        MODULES["windows"].remove_pc(rt_of(request), str(form.get("addr", "")), request.state.user)
+        return back("/modules/windows", msg="Removed")
 
     @app.post("/modules/{mid}/refresh")
     async def module_refresh(request: Request, mid: str):

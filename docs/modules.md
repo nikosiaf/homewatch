@@ -330,6 +330,75 @@ serves only metrics, but allow port 9100 from homeWatch only, like the proxy por
 | Containers removed (save the page to accept) | a watched container is gone | |
 | Host updates (node_exporter, To do) | waiting ≥ 14 days | |
 
+## Windows PCs module (optional)
+
+Watches Windows 11 PCs, each added by its IP address. On every PC it needs two things, and **Add PC**
+on the module's page shows one command for each with your values filled in:
+
+1. **[windows_exporter](https://github.com/prometheus-community/windows_exporter)** (0.32.2), which answers
+   on port 9182 over HTTPS with a user name and password. The Windows firewall lets in homeWatch's address
+   only. It runs under an account of its own, without administrator rights.
+2. **homeWatch's task**, a [short script](../controller/homewatch/static/windows/homewatch-task.ps1) that runs
+   every 15 minutes and writes one text file for the exporter to serve, with what the exporter can't read:
+   Defender, the firewall, crashes, disk wear, Secure Boot, the TPM and failed logins. It runs as SYSTEM,
+   because Windows shows those to administrators only, and it changes nothing.
+
+To add a PC:
+
+- Give it a fixed address (a DHCP reservation on your router).
+- **Add PC**: enter its name and address, then **Show the commands**. On the PC open **Terminal (Admin)** and
+  paste each one whole. The commands check what they download against a known SHA-256 before running it, and
+  keep their files in `C:\Program Files\homeWatch`, where only administrators and SYSTEM can write. The first one
+  installs on 64-bit Intel and AMD PCs only.
+- To change the port, homeWatch's address or the password, run the first command again: it removes the installed
+  windows_exporter and installs it with the current settings (not yet verified on a real PC). If you had switched it
+  to LocalSystem, do that again afterwards.
+- **Test** shows for each part whether homeWatch can read it, and the PC's certificate fingerprint. Compare
+  that with the one the first command showed, then **Save**. homeWatch logs in only to that certificate.
+- `update` also shows as failed while its first search for updates is running (after the install, or a restart):
+  wait a few minutes and test again. If it stays failed, or `dmi` fails, the exporter's account lacks a right on
+  that PC: use the command for LocalSystem given there.
+
+**Services that must be running** takes one service per line: its name, or the start of the name the Services
+console shows (for example HASS.Agent). Programs in your own session, with an icon by the clock, aren't services.
+
+**A PC that is off is not a problem.** homeWatch keeps its last reading, also over its own restart, and shows it
+in the checks ("off now"), on the PC's card and in grey on the Map. A PC that doesn't answer at all counts as
+off, so a blocked port or a changed address looks the same: "PCs seen" reports it after 14 days. What happened in
+"the last 24 hours" counts for 24 hours after homeWatch's task wrote it. A part that can't be read this time keeps
+its last value.
+
+The page has a card per PC: model, serial number, BIOS, processor, memory, Windows release and the day its
+updates end, disks with their wear and temperature, security settings and how long it was on in the last 7 and
+30 days. The serial number and UUID stay on that card: they aren't in configuration exports, the API, Grafana or
+Home Assistant. A Windows build or BIOS change is an entry in History, not a problem.
+
+| Check | WARNING | ERROR |
+|---|---|---|
+| PCs readable / every PC read | a part of the reading is missing | a PC that is on can't be read |
+| Updates (To do) | waiting ≥ 14 days | |
+| Hardware | drive ≥ 85 % full, disk ≥ 80 % worn or ≥ 60 °C, hardware error or unexpected shutdown in 24 h | drive ≥ 95 % full, disk failing or ≥ 95 % worn |
+| Security | signatures older than 3 days; a firewall profile, BitLocker on C:, Secure Boot, the TPM or UAC off; SMBv1 on; Windows not activated; 10 failed logins in 15 min | Defender's real-time protection off, a threat found |
+| Windows release supported | ≤ 60 days of updates left | no more updates |
+| Stability | the same app crashed 3 times in 24 h, a device with an error code | a blue screen in 24 h |
+| Services running | a chosen service stopped for 5 minutes | |
+| PCs seen | not on for 14 days | |
+
+- **Updates** lists a security or critical update waiting over 7 days, a needed restart, and nothing installed for
+  30 days. The two clocks are quiet in the 3 days after a Patch Tuesday (the second Tuesday of the month); a to-do
+  that is already open stays open.
+  Optional and preview updates don't count.
+- **Stability** leaves out devices you disabled yourself (Device Manager code 22).
+- **Release supported** uses Microsoft's dates for the PC's edition. A release homeWatch doesn't know yet is shown
+  as "release unknown", without a warning.
+- **Another antivirus** switches Defender's real-time protection off, which is reported. Switch the Security check
+  off if that is what you want.
+- **Failed logins** are counted only if Windows records them (audit policy "Logon: Failure").
+- A disk or virtual machine that doesn't report wear or temperature shows "–", without a warning.
+
+To remove a PC, use **Edit → Remove**. Then on the PC uninstall **windows_exporter** (Settings → Apps), delete the
+task **homeWatch** in Task Scheduler and delete the folder `C:\Program Files\homeWatch`.
+
 ## How often each module is read
 
 Each module's page has a **Read every (minutes)** box next to its password or token. The defaults keep
@@ -340,7 +409,7 @@ readings agree, so expect an alert one to two read intervals after it starts.
 |---|---|---|
 | Internet line | continuous probes, checked every 2 min | the line itself |
 | UPS, Home Assistant | 2 min | power events, alarm and safety sensors |
-| MikroTik, UniFi, OPNsense, Proxmox VE, Docker | 5 min | each read logs in; a stop or a down port waits a few minutes |
+| MikroTik, UniFi, OPNsense, Proxmox VE, Docker, Windows PCs | 5 min | each read logs in; a stop or a down port waits a few minutes |
 | Synology NAS | 10 min | each read is a DSM login |
 | Proxmox Backup Server | 15 min | backups run nightly |
 | ISP modem | 15 min | its own setting |

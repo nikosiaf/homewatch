@@ -665,6 +665,21 @@ def docker() -> dict:
     ], "Containers per host.")
 
 
+def windows() -> dict:
+    return dashboard("hw-windows", "Windows", [
+        ts("Hours on per day", [(f'avg_over_time(hw_windows_pc_online{{{S}}}[1d]) * '
+                                 f'duration_over_time(hw_windows_pc_online{{{S}}}[1d], 3h) / 3600', "{{pc}}")], "h", w=24,
+           minimum=0, maximum=24, interval="1d", bars=True, calcs=("mean", "max"),
+           desc="Hours each PC was on in the 24 h before each point. Time without readings for over 3 hours is not counted."),
+        ts("Processor", [(f'hw_windows_pc_cpu_percent{{{S}}}', "{{pc}}")], "percent", minimum=0, maximum=100,
+           calcs=("mean", "max"), desc="Average between two readings. A gap: the PC was off."),
+        ts("Memory", [(f'100 * hw_windows_pc_memory_used_bytes{{{S}}} / hw_windows_pc_memory_total_bytes{{{S}}}', "{{pc}}")],
+           "percent", minimum=0, maximum=100, calcs=("mean", "max")),
+        ts("Drives", [(f'100 * hw_windows_disk_used_bytes{{{S}}} / hw_windows_disk_total_bytes{{{S}}}', "{{pc}} {{volume}}")],
+           "percent", minimum=0, maximum=100, fill=0, calcs=("lastNotNull",)),
+    ], "Windows PCs: when they are on, processor, memory and drives.", time="now-7d")
+
+
 # ---- Home Assistant: built from the recorded entities (names and units as Home Assistant has them now) --------
 
 UNITS = {"°C": "celsius", "°F": "fahrenheit", "%": "percent", "W": "watt", "kW": "kwatt", "kWh": "kwatth",
@@ -989,7 +1004,7 @@ def ha_explorer(meta: list[dict] | None = None) -> dict:
 
 BUILDERS = {"internet": internet, "speedport": speedport, "opnsense": opnsense, "proxmox": proxmox,
             "mikrotik": mikrotik, "unifi": unifi, "synology": synology, "pbs": pbs, "ups": ups, "docker": docker,
-            "homeassistant": homeassistant}
+            "windows": windows, "homeassistant": homeassistant}
 
 WELCOME = dashboard("hw-my-welcome", "About My dashboards", [{
     "type": "text", "title": "", "_w": 24, "_h": 7, "options": {"mode": "markdown", "content": (

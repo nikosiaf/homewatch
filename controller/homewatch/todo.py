@@ -27,6 +27,10 @@ def apply(db: DB, site: str, module: Module, th: dict[str, Thresholds], results:
         if d is None or r.suppressed_by:
             continue
         row = db.one("SELECT * FROM todos WHERE site=? AND check_key=? AND done IS NULL", (site, r.key))
+        if "quiet" in r.extra:  # (since, status, detail): what counts for a to-do not already open by then
+            since, status, detail = r.extra["quiet"]
+            if row is None or row["first_seen"] >= since:
+                r.status, r.detail = status, detail
         if r.unknown:
             # the source wasn't read: an open to-do is still waiting (its clock goes on), it isn't done
             if row is None:

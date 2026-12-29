@@ -13,6 +13,7 @@ from what the modules already read:
   (Zigbee, alarm panels), and Bluetooth devices under the Bluetooth proxy.
 - **Proxmox:** the host on the switch port where its guests are seen, its network cards from its
   bridges, its VMs and containers (stopped ones in red), and the UPS when its NUT server runs there.
+- **Windows PCs:** a watched PC that is off is in grey, not red.
 - **Addresses and names:** OPNsense's ARP table and DHCP leases (see the OPNsense module), UniFi, Home
   Assistant, and the addresses the modules are set up with (the PBS, the NAS…).
 
@@ -21,7 +22,7 @@ network cards every 6 hours); **Scan now** reads them all at once. What can't be
 **Manually set dependencies** (an integration and the bridge it runs through, a device on a switch
 homeWatch doesn't read).
 
-- **Forget:** a device that is offline (in red) and was seen before has a **Forget** button. It takes the device
+- **Forget:** a device that is offline (in red, or grey for a Windows PC that is off) and was seen before has a **Forget** button. It takes the device
   off the Map, including one that UniFi still lists in its 30-day client history. It comes back by itself if it
   is seen on the network again. Without Forget, an offline device drops off 30 days after it was last seen.
   Stopped VMs and containers stay as long as they exist in Proxmox, and a device that something still hangs off

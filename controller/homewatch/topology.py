@@ -387,6 +387,7 @@ def refresh(rt) -> dict:
     forgotten = rt.db.get(FORGOTTEN) or {}
     nodes = leave_out(nodes, seen, forgotten, now)
     rt.db.set(FORGOTTEN, forgotten)
+    may_be_off(rt, nodes)
     from . import newdevices
     rt.new_devices = newdevices.update(rt.db, rt.cfg.site, nodes, now,
                                        [mac(c.get("mac")) for c in (uf or {}).get("history", [])])
@@ -429,7 +430,29 @@ def roles(rt) -> dict[str, str]:
         host = re.sub(r"^\w+://", "", str(m.load(rt).get(key) or "")).split("/")[0].rsplit(":", 1)[0].strip("[]")
         if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", host):
             out.setdefault(host, label)
+    for pc in windows_pcs(rt):
+        out.setdefault(pc["host"], "Windows PC")
     return out
+
+
+def windows_pcs(rt) -> list[dict]:
+    """The PCs the Windows module watches."""
+    from .modules.registry import MODULES
+
+    m = MODULES.get("windows")
+    s = m.load(rt) if m else {}
+    return [p for p in s.get("pcs", []) if p["enabled"]] if m and m.enabled(s) else []
+
+
+def may_be_off(rt, nodes: dict) -> None:
+    """A watched Windows PC that is off is at rest, not a problem: the map draws it in grey instead of red."""
+    pcs = windows_pcs(rt)
+    hosts, names = {p["host"] for p in pcs}, {p["name"].casefold() for p in pcs}
+    for n in nodes.values():
+        if n.get("offline") and (n["ip"] in hosts if n.get("ip") else n["name"].casefold() in names):
+            n["resting"] = True
+
+
 KEEP_SEEN = 30 * 86400  # a device that went away stays on the map, in red, under where it was, this long
 FORGOTTEN = "topology.forgotten"  # node id -> when an admin pressed Forget on it
 

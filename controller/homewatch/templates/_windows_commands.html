@@ -1,0 +1,15 @@
+{% macro block(id, text) %}<div class="copybox"><button type="button" class="secondary small" data-copy="{{ id }}">Copy</button><pre class="code" id="{{ id }}">{{ text }}</pre></div>{% endmacro %}
+{% if error %}<div class="flash err" role="alert">{{ error }}</div>{% else %}
+<p>On the PC, right-click Start, choose <b>Terminal (Admin)</b>, and paste each command whole.</p>
+<p><b>First: windows_exporter</b>, with its password and certificate. It ends by showing the certificate's fingerprint, to compare with the one Test shows here.</p>
+{{ block("cmd-install", blocks.install) }}
+<p><b>Then: homeWatch's task.</b> <a href="{{ script }}" target="_blank" rel="noopener">Read the script</a> first if you like: the command installs it only when it is exactly that file.</p>
+{{ block("cmd-task", blocks.task) }}
+<details><summary>If Test shows that <code>update</code> or <code>dmi</code> failed</summary>
+  <p class="small">The exporter runs under an account of its own without administrator rights. <code>update</code> also fails while its first search for updates is running, so wait a few minutes and test again first. If the right is missing on this PC, let it run as LocalSystem, the installer's own default:</p>
+  {{ block("cmd-system", blocks.localsystem) }}</details>
+<details><summary>To take it all off the PC again</summary>
+  <ol class="small"><li>Settings → Apps → Installed apps: uninstall <b>windows_exporter</b>.</li>
+    <li>Task Scheduler → Task Scheduler Library: delete the task <b>homeWatch</b>.</li>
+    <li>Delete the folder <code>C:\Program Files\homeWatch</code>.</li></ol></details>
+{% endif %}

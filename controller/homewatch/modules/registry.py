@@ -11,5 +11,7 @@ from .speedport.plugin import plugin as speedport
 from .synology.plugin import plugin as synology
 from .unifi.plugin import plugin as unifi
 from .ups.plugin import plugin as ups
+from .windows.plugin import plugin as windows
 
-MODULES = {m.id: m for m in (internet, speedport, proxmox, opnsense, homeassistant, synology, mikrotik, unifi, pbs, ups, docker)}
+MODULES = {m.id: m for m in (internet, speedport, proxmox, opnsense, homeassistant, synology, mikrotik, unifi, pbs, ups, docker,
+                             windows)}
