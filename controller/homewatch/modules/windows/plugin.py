@@ -145,6 +145,9 @@ class WindowsModule(ApiModule):
     def tls_hosts(self, settings):
         return [address(p) for p in settings.get("pcs", []) if p["enabled"]]
 
+    def transport(self, rt):
+        return super().transport(rt) if self.tls_hosts(self.load(rt)) else None
+
     def imported(self, settings):
         out, err = super().imported(settings)
         if err:

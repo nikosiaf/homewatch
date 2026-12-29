@@ -106,6 +106,15 @@ def test_edit_and_remove(web, pc):
     assert "Removed" in r.text and web.rt.db.get("module.windows") is None
 
 
+def test_the_system_page_lists_no_connection_while_every_pc_is_paused(web, pc):
+    web.post("/modules/windows/pc", data=form(web, pc))
+    listed = "<td>Windows PCs</td><td>HTTPS, certificate pinned</td>"
+    assert listed in "".join(x.strip() for x in web.get("/system").text.splitlines())
+    web.post("/modules/windows/pc", data=form(web, pc, addr=pc.address, password="", enabled=""))
+    r = web.get("/system")
+    assert r.status_code == 200 and "Connections to devices" not in r.text and "Plain HTTP" not in r.text
+
+
 def test_the_read_every_box_saves_without_reading(web, pc):
     web.post("/modules/windows/pc", data=form(web, pc))
     n = len(pc.seen)
