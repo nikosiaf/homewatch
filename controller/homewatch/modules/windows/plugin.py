@@ -235,7 +235,7 @@ class WindowsModule(ApiModule):
         self.errors = {address(p): e for p, (_, e, _) in zip(watched, got, strict=True) if e}
         out = []
         for pc, (state, error, facts) in zip(watched, got, strict=True):
-            kept = self._keep(address(pc), facts, now)
+            kept = self._keep(address(pc), facts, now, state == "off")
             out.append(kept | {"addr": address(pc), "name": pc["name"], "state": state, "error": error})
         on = sum(p["state"] == "on" for p in out)
         if self.errors and not on and not any(p["state"] == "off" and p["facts"] for p in out):
@@ -243,15 +243,19 @@ class WindowsModule(ApiModule):
         off = sum(p["state"] == "off" for p in out)
         return {"pcs": out, "_summary": f"{count(on, 'PC')} on" + (f", {off} off" if off else "") if out else "no PC to watch"}
 
-    def _keep(self, addr: str, facts: dict | None, now: float) -> dict:
+    def _keep(self, addr: str, facts: dict | None, now: float, off: bool) -> dict:
         k = self.kept.get(addr) or {"facts": None, "read_ts": None, "since": now, "down": {}, "cpu": None}
+        if off:
+            k = k | {"back": None}  # when it answered again after being off; None while it is away
         if facts:
+            if k.get("back", 0) is None:
+                k = k | {"back": now}
             was = k["facts"] or {}
             facts = carry(was, facts)
-            old, boot = was.get("cpu_time"), facts["boot"] or 0
+            old, start = was.get("cpu_time"), max(facts["boot"] or 0, k.get("back") or 0)
             k = k | {"facts": facts, "read_ts": now, "cpu": busy(old, facts["cpu_time"]),
-                     # a service that wasn't running before the PC started gets the time from that start
-                     "down": {s: max(k["down"].get(s, now), min(boot, now)) for s, st in facts["services"].items()
+                     # a service that wasn't running before the PC started or came back gets the time from then
+                     "down": {s: max(k["down"].get(s, now), min(start, now)) for s, st in facts["services"].items()
                               if st != "running"}}
         self.kept[addr] = k
         return k
@@ -362,7 +366,7 @@ class WindowsModule(ApiModule):
             return {"error": str(e)}
         return {"error": "", "fingerprint": fingerprint(pem), "windows": windows(facts["os"]), "host": facts["os"].get("host", ""),
                 "collectors": [(c, facts["collectors"].get(c)) for c in COLLECTORS],
-                "updates_pending": facts["updates"] is None, "task": facts["task"],
+                "task": facts["task"],
                 "bitlocker": any(v["bitlocker"] for v in facts["volumes"]), "services": list(facts["services"].items())}
 
     def install_commands(self, rt, form: dict) -> tuple[dict[str, str], str]:

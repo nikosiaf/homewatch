@@ -39,6 +39,9 @@ def apply(db: DB, site: str, module: Module, th: dict[str, Thresholds], results:
             r.value = 0
             continue
         elif row is None:
+            if "only_if_open" in r.extra:
+                r.status, r.detail, r.value = OK, r.extra["only_if_open"], 0
+                continue
             db.run("INSERT INTO todos(site,check_key,name,item,first_seen,last_seen) VALUES(?,?,?,?,?,?)",
                    (site, r.key, r.name, r.detail, now, now))
             first = now

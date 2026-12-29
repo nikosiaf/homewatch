@@ -87,12 +87,12 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
     read = [p for p in pcs if p["facts"]]
     out = []
 
-    def add(cid, found: list[tuple[int, str]], fine: str, value=None, unknown=False):
+    def add(cid, found: list[tuple[int, str]], fine: str, value=None, unknown=False, **extra):
         d = next(c for c in CHECKS if c.id == cid)
         found = sorted(found, key=lambda x: -x[0])
         out.append(CheckResult(f"windows.{cid}", d.name, found[0][0] if found else OK,
                                "; ".join(t for _, t in found) if found else fine, value, d.unit,
-                               unknown=unknown and not found))
+                               unknown=unknown and not found, extra=extra))
 
     def each(look) -> list[tuple[int, str]]:
         """Everything look(facts, pc) finds, one entry per PC and level."""
@@ -117,9 +117,9 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         if p["state"] != "on":
             return []
         found = []
-        if missing := [c for c in COLLECTORS if f["collectors"].get(c) is False]:
+        started = any(t and p["read_ts"] - t < TASK_START for t in (f["boot"], p.get("back")))
+        if missing := [c for c in COLLECTORS if f["collectors"].get(c) is False and not (c == "update" and started)]:
             found.append((WARNING, "no data from " + ", ".join(missing)))
-        started = f["boot"] and p["read_ts"] - f["boot"] < TASK_START
         if not started and (f["task"] is None or p["read_ts"] - f["task"]["ts"] > TASK_LATE):
             found.append((WARNING, "homeWatch's task on it isn't writing"))
         return found
@@ -129,28 +129,27 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         f"{count(len(on), 'PC')} on, {len(pcs) - len(on)} off" if on else "no PC is on now")
 
     # ---- updates: as of each PC's last reading
-    calm, held = servicing.just_released(day(now)), []
-
     def updates(f, p):
         at, found = p["read_ts"], []
-        clocks, u = held if calm else found, f["updates"] or {"pending": [], "installed": None}
+        u = f["updates"] or {"pending": [], "installed": None}
         ages = [at - x["published"] for x in u["pending"] if x["published"] and is_security(x)]
         late = [a for a in ages if a > UPDATE_DAYS * DAY]
         if late:
-            clocks.append((WARNING, f"{count(len(late), 'security update')} waiting {max(late) / DAY:.0f} days"))
+            found.append((WARNING, f"{count(len(late), 'security update')} waiting {max(late) / DAY:.0f} days"))
         if f["task"] and f["task"]["reboot"]:
             found.append((WARNING, "reboot needed"))
         if u["installed"] and at - u["installed"] > INSTALL_DAYS * DAY:
-            clocks.append((WARNING, f"nothing installed for {(at - u['installed']) / DAY:.0f} days"))
+            found.append((WARNING, f"nothing installed for {(at - u['installed']) / DAY:.0f} days"))
         return found
 
     todo = each(updates)
     unknown = [p["name"] for p in pcs if not (p["facts"] and p["facts"]["updates"])]
     coming = f"next updates {nice(servicing.next_patch_tuesday(day(now)))}"
+    quiet = servicing.just_released(day(now)) and not any((p["facts"]["task"] or {}).get("reboot") for p in read)
+    extra = {"only_if_open": f"not counted in the days after a Patch Tuesday; {coming}"} if quiet and todo else {}
     add("updates", [(lv, t) for lv, t in todo[:-1]] + [(lv, f"{t}; {coming}") for lv, t in todo[-1:]],
-        ("not read: " + ", ".join(unknown) if unknown else
-         f"not counted in the days after a Patch Tuesday; {coming}" if held else f"up to date; {coming}"),
-        unknown=bool(unknown or held))
+        ("not read: " + ", ".join(unknown) if unknown else f"up to date; {coming}"),
+        unknown=bool(unknown) and len(unknown) == len(pcs), **extra)
 
     # ---- hardware
     def hardware(f, p):

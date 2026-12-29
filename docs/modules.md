@@ -355,8 +355,9 @@ To add a PC:
   to LocalSystem, do that again afterwards.
 - **Test** shows for each part whether homeWatch can read it, and the PC's certificate fingerprint. Compare
   that with the one the first command showed, then **Save**. homeWatch logs in only to that certificate.
-- If Test shows `update` or `dmi` as failed, the exporter's account lacks a right on that PC: use the command
-  for LocalSystem given there.
+- `update` also shows as failed while its first search for updates is running (after the install, or a restart):
+  wait a few minutes and test again. If it stays failed, or `dmi` fails, the exporter's account lacks a right on
+  that PC: use the command for LocalSystem given there.
 
 **Services that must be running** takes one service per line: its name, or the start of the name the Services
 console shows (for example HASS.Agent). Programs in your own session, with an icon by the clock, aren't services.

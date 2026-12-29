@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import time
 
 import pytest
 from homewatch import versions
@@ -14,7 +13,7 @@ from homewatch.runtime import Runtime
 
 from .windows_pc import METRICS, PC
 
-NOW = time.time()
+NOW = 1_800_000_000.0  # just after the fixture's timestamps
 SERIAL, UUID = "PC-SERIAL-EXAMPLE", "00000000-1111-2222-3333-444444444444"
 
 
@@ -373,3 +372,15 @@ def test_what_cannot_be_read_now_keeps_its_last_value(rt, pc):
     assert run(rt, NOW + 600)["security"].status == ERROR  # no textfile at all
     pc.text = METRICS
     assert run(rt, NOW + 900)["security"].status == OK
+
+
+def test_a_pc_that_wakes_up_gets_the_start_grace_again(rt, pc, monkeypatch):
+    add(rt, pc, services="Spooler")
+    run(rt)
+    with monkeypatch.context() as m:
+        off(m)
+        run(rt, NOW + 600)
+    res = run(rt, NOW + 86400)  # the textfile and the boot time are as before the sleep
+    assert res["each"].status == OK and res["services"].status == OK
+    res = run(rt, NOW + 86400 + 1800)
+    assert "isn't writing" in res["each"].detail and res["services"].status == WARNING

@@ -5,9 +5,12 @@ import os
 
 import pytest
 
+from homewatch import todo
 from homewatch.modules import ERROR, OK, WARNING, Thresholds
 from homewatch.modules.windows.checks import CHECKS, evaluate
-from homewatch.modules.windows.parse import reading
+from homewatch.modules.windows.parse import carry, reading
+from homewatch.modules.windows.plugin import WindowsModule
+from homewatch.runtime import Runtime
 
 DAY = 86400
 NOW = 1_800_000_000.0  # Fri 15 Jan 2027 08:00 UTC: three days after a Patch Tuesday
@@ -89,11 +92,23 @@ def test_security_update_waiting_a_week():
     assert run(fresh, now=LATER)["updates"].status == OK
 
 
-def test_the_clocks_are_quiet_for_three_days_after_a_patch_tuesday():
-    r = run(pc(updates={"pending": [security_update(38)], "installed": NOW - 40 * DAY}))["updates"]
-    assert r.status == OK and r.unknown  # held, not done: an open to-do stays
-    r = run(pc(at=LATER, updates={"pending": [security_update(38, LATER)], "installed": LATER - 40 * DAY}), now=LATER)["updates"]
-    assert r.status == WARNING and "nothing installed for 40 days" in r.detail
+def test_the_quiet_days_raise_nothing_new_and_leave_an_open_to_do_as_it_is(cfg):
+    rt = Runtime.create(cfg)
+    th = {d.id: Thresholds(d.warn, d.error) for d in CHECKS}
+
+    def listed(at, **over):
+        r = todo.apply(rt.db, cfg.site, WindowsModule(), th, [run(pc(at=at, **over), now=at)["updates"]], at)[0]
+        return r, [t["item"] for t in todo.open_items(rt.db, cfg.site)]
+
+    late = {"updates": {"pending": [security_update(38)], "installed": NOW - 40 * DAY}}
+    r, items = listed(NOW, **late)
+    assert r.status == OK and "Patch Tuesday" in r.detail and items == []
+    _, items = listed(LATER, **late)
+    assert "nothing installed" in items[0]
+    r, items = listed(NOW + 28 * DAY, **late)  # Fri 12 Feb, three days after the next Patch Tuesday
+    assert r.status == WARNING and "not read" not in r.detail and "nothing installed" in items[0]
+    r, items = listed(NOW + 28 * DAY, updates={"pending": [], "installed": NOW + 27 * DAY})
+    assert r.status == OK and items == []
 
 
 @pytest.mark.parametrize("update, counts", [
@@ -117,6 +132,18 @@ def test_reboot_needed_shows_at_once_also_after_a_patch_tuesday():
 def test_unread_updates_are_unknown():
     r = run(pc(updates=None))["updates"]
     assert r.status == OK and r.unknown and "desk" in r.detail
+
+
+def test_a_pc_never_read_for_updates_does_not_keep_anothers_to_do_open():
+    r = run(pc(), pc("lab", updates=None))["updates"]
+    assert r.status == OK and not r.unknown and "not read: lab" in r.detail
+
+
+def test_a_running_first_update_search_is_no_problem_right_after_a_start():
+    p = pc(collectors={"update": False}, boot=NOW - 600)
+    assert run(p)["each"].status == OK
+    p["facts"]["boot"] = NOW - 7200
+    assert run(p)["each"].status == WARNING
 
 
 def test_clocks_of_a_pc_that_is_off_stand_still():
@@ -158,6 +185,14 @@ def test_events_of_the_last_day_are_over_a_day_later():
 def test_the_day_counts_from_when_the_task_wrote_not_from_the_reading():
     p = pc(task={"bsod": 1, "ts": NOW - 5 * DAY})
     assert run(p)["stability"].status == OK
+
+
+def test_a_count_kept_from_a_failed_part_of_the_task_still_ages():
+    was = pc(task={"whea": 2})["facts"]
+    for later, status in ((3600, WARNING), (2 * DAY, OK)):
+        new = pc(at=NOW + later, task={"whea": None, "power": None, "failed": ["hardware_events"]})
+        new["facts"] = carry(was, new["facts"])
+        assert run(new, now=NOW + later)["hardware"].status == status
 
 
 # ---- security ---------------------------------------------------------------------------------------------------
