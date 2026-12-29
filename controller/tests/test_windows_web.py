@@ -218,6 +218,6 @@ def test_the_grafana_dashboard():
     d = grafana.BUILDERS["windows"]()
     assert d["uid"] == "hw-windows" and d["title"] == "Windows"
     asked = " ".join(t["expr"] for p in d["panels"] for t in p.get("targets", []))
-    for metric in ("cpu_percent", "memory_used_bytes", "hw_windows_disk_used_bytes", "integrate(hw_windows_pc_online"):
+    for metric in ("cpu_percent", "memory_used_bytes", "hw_windows_disk_used_bytes", "duration_over_time(hw_windows_pc_online"):
         assert metric in asked, metric
     assert {p["type"] for p in d["panels"]} == {"timeseries"}  # graphs only

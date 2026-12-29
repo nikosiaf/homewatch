@@ -268,7 +268,8 @@ class WindowsModule(ApiModule):
         before = self.snap_ts
         out = await super().readings(rt, settings, now)
         if self.snap and self.snap_ts != before:
-            self.online = await online_hours(rt)
+            from ...engine import timing
+            self.online = await online_hours(rt, max(self.every_s(settings), timing(rt.db)["interval"]))
         return out
 
     def _recall(self, rt) -> None:
@@ -491,12 +492,13 @@ def bios(f: dict) -> str:
     return (f.get("hw") or {}).get("bios_version", "")
 
 
-async def online_hours(rt) -> dict[str, dict[int, float]]:
+async def online_hours(rt, every: float) -> dict[str, dict[int, float]]:
     """Hours each PC was on over the last 7 and 30 days, from homeWatch's own history."""
     out: dict[str, dict[int, float]] = {}
     try:
         for days in (7, 30):
-            q = f'integrate(hw_windows_pc_online{{site="{rt.cfg.site}"}}[{days}d]) / 3600'
+            x = f'hw_windows_pc_online{{site="{rt.cfg.site}"}}[{days}d]'
+            q = f"avg_over_time({x}) * duration_over_time({x}, {3 * every:.0f}s) / 3600"
             for labels, _, v in await rt.metrics.query(q):
                 out.setdefault(labels.get("pc", ""), {})[days] = v
     except Exception:  # noqa: BLE001 - only a line on the card; the checks go on

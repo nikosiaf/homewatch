@@ -667,9 +667,10 @@ def docker() -> dict:
 
 def windows() -> dict:
     return dashboard("hw-windows", "Windows", [
-        ts("Hours on per day", [(f'integrate(hw_windows_pc_online{{{S}}}[1d]) / 3600', "{{pc}}")], "h", w=24, minimum=0,
-           maximum=24, interval="1d", bars=True, calcs=("mean", "max"),
-           desc="Hours each PC was on in the 24 h before each point."),
+        ts("Hours on per day", [(f'avg_over_time(hw_windows_pc_online{{{S}}}[1d]) * '
+                                 f'duration_over_time(hw_windows_pc_online{{{S}}}[1d], 3h) / 3600', "{{pc}}")], "h", w=24,
+           minimum=0, maximum=24, interval="1d", bars=True, calcs=("mean", "max"),
+           desc="Hours each PC was on in the 24 h before each point. Time without readings for over 3 hours is not counted."),
         ts("Processor", [(f'hw_windows_pc_cpu_percent{{{S}}}', "{{pc}}")], "percent", minimum=0, maximum=100,
            calcs=("mean", "max"), desc="Average between two readings. A gap: the PC was off."),
         ts("Memory", [(f'100 * hw_windows_pc_memory_used_bytes{{{S}}} / hw_windows_pc_memory_total_bytes{{{S}}}', "{{pc}}")],

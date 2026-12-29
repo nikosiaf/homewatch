@@ -246,6 +246,22 @@ def test_online_time_comes_from_the_history_store(rt, pc, monkeypatch):
     assert run(rt, NOW + 300)["api"].status == OK
 
 
+@pytest.mark.parametrize("every_min, interval, gap", [(5, 60, "900s"), (60, 60, "10800s"), (5, 600, "1800s")])
+def test_online_time_skips_gaps_longer_than_three_reads(rt, pc, monkeypatch, every_min, interval, gap):
+    add(rt, pc)
+    rt.db.set("module.windows", rt.db.get("module.windows") | {"every_min": every_min})
+    rt.db.set("engine.timing", {"interval": interval})
+    asked = []
+
+    async def query(q, at=None):
+        asked.append(q)
+        return []
+
+    monkeypatch.setattr(rt.metrics, "query", query)
+    run(rt)
+    assert len(asked) == 2 and all(f", {gap})" in q for q in asked)
+
+
 def test_editing_and_moving_a_pc(rt, pc, tmp_path, monkeypatch):
     add(rt, pc)
     run(rt)
