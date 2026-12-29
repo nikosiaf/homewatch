@@ -21,6 +21,7 @@ CATALOG = [
     ("unifi", "UniFi", True),
     ("ups", "UPS (NUT)", True),
     ("docker", "Docker hosts", True),
+    ("windows", "Windows PCs", True),
 ]
 
 
@@ -92,7 +93,7 @@ class DevEvent:
     exact: the device told the time itself; else it is the time of the reading that saw it."""
 
     ts: float
-    kind: str  # reboot | line_resync | on_battery | on_mains | port_down | gateway_down | gateway_up
+    kind: str  # reboot | update | line_resync | on_battery | on_mains | port_down | gateway_down | gateway_up
     device: str
     detail: str
     exact: bool = True

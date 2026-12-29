@@ -13,6 +13,7 @@ from what the modules already read:
   (Zigbee, alarm panels), and Bluetooth devices under the Bluetooth proxy.
 - **Proxmox:** the host on the switch port where its guests are seen, its network cards from its
   bridges, its VMs and containers (stopped ones in red), and the UPS when its NUT server runs there.
+- **Windows PCs:** a watched PC that is off is in grey, not red.
 - **Addresses and names:** OPNsense's ARP table and DHCP leases (see the OPNsense module), UniFi, Home
   Assistant, and the addresses the modules are set up with (the PBS, the NAS…).
 

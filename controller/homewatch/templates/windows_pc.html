@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ pc.name if pc.addr else 'Add PC' }}{% endblock %}
+{% block content %}
+<h1><a href="/modules" class="quiet" style="text-decoration:none">Modules</a> › <a href="/modules/windows" class="quiet" style="text-decoration:none">Windows PCs</a> › {{ pc.name if pc.addr else 'Add PC' }}</h1>
+<form method="post" action="/modules/windows/pc" id="pc-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="addr" value="{{ pc.addr }}">
+  <div class="card">
+    <h2 style="margin-top:0">1. The PC</h2>
+    {% if problem %}<div class="flash err" role="alert">{{ problem }}</div>{% endif %}
+    <div class="row fields">
+      <div class="fcell"><label for="w-name">Name</label><input id="w-name" type="text" name="name" value="{{ pc.name }}" placeholder="desk" autocomplete="off" required></div>
+      <div class="fcell"><label for="w-host">IP address</label><input id="w-host" type="text" name="host" value="{{ pc.host }}" placeholder="192.168.1.30" autocomplete="off" required>
+        <p class="quiet small" style="margin:4px 0 0">A fixed one: reserve it on your router.</p></div>
+      <div class="fcell w-narrow"><label for="w-port">Port</label><input id="w-port" type="number" class="num" name="port" value="{{ pc.port }}" min="1" max="65535"></div>
+      <div class="fcell"><label for="w-user">User name</label><input id="w-user" type="text" name="username" value="{{ pc.username }}" autocomplete="off"></div>
+      <div class="fcell"><label for="w-pass">Password{% if pc.addr %} · set{% endif %}</label><input id="w-pass" type="password" name="password" value="{{ pc.password }}" placeholder="{{ 'leave empty to keep' if pc.addr }}" autocomplete="new-password">
+        <p class="quiet small" style="margin:4px 0 0">{% if pc.addr %}After a new one, run the install command on the PC again before saving.{% else %}homeWatch made this one up. You don't need to write it down, but keep this page open until you press Save.{% endif %}</p></div>
+    </div>
+    <div style="margin-top:12px"><label for="w-services">Services that must be running</label>
+      <textarea id="w-services" name="services" rows="3" spellcheck="false" style="width:100%;max-width:none;font-family:var(--mono, monospace)">{{ pc.services }}</textarea>
+      <p class="quiet small" style="margin:4px 0 0">Optional, one per line: a service's name, or the start of the name the Services console shows. For example HASS.Agent, for
+        its satellite service. Programs that run in your own session (with an icon by the clock) are not services.</p></div>
+    <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if pc.enabled }}> Watch this PC</label>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">2. On the PC</h2>
+    <p class="quiet small">The commands install windows_exporter and homeWatch's task, open to homeWatch only. Neither changes how Windows is set up.</p>
+    <div class="row fields">
+      <div class="fcell"><label for="w-hwip">homeWatch's IP address</label><input id="w-hwip" type="text" name="hw_ip" value="{{ pc.hw_ip }}" placeholder="the server homeWatch runs on" autocomplete="off">
+        <p class="quiet small" style="margin:4px 0 0">The only address the PC's firewall lets in.</p></div>
+      <div class="fcell w-wide"><label for="w-hwurl">homeWatch's page address</label><input id="w-hwurl" type="text" name="hw_url" value="{{ pc.hw_url }}" placeholder="https://homewatch.lan:5443" autocomplete="off">
+        <p class="quiet small" style="margin:4px 0 0">Where the PC downloads the task's script from.</p></div>
+    </div>
+    <p><button type="button" class="secondary" hx-post="/modules/windows/pc/commands" hx-include="#pc-form" hx-target="#pc-commands" hx-disabled-elt="this">Show the commands</button></p>
+    <div id="pc-commands"></div>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">3. Test and save</h2>
+    <p><button type="button" class="secondary" hx-post="/modules/windows/pc/test" hx-include="#pc-form" hx-target="#pc-test" hx-indicator="#pc-spin" hx-disabled-elt="this">Test</button>
+      <button>Save</button> <span id="pc-spin" class="htmx-indicator quiet small"><span class="spin" aria-hidden="true"></span> Reading the PC…</span></p>
+    <div id="pc-test"></div>
+  </div>
+</form>
+{% if pc.addr %}
+<form method="post" action="/modules/windows/pc/remove" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="addr" value="{{ pc.addr }}">
+  <h2 style="margin-top:0">Remove</h2>
+  <p class="quiet small">homeWatch forgets the PC, its password and its last reading. What was installed on the PC stays there: the commands above
+    include one that removes it.</p>
+  <button class="danger" data-confirm="Remove {{ pc.name }} from homeWatch?">Remove</button>
+</form>
+{% endif %}
+{% endblock %}

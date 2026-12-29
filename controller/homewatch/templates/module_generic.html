@@ -137,7 +137,15 @@
   </div>
 {% endmacro %}
 
-{% if not configured %}
+{% if not configured and module.add_url %}
+<div class="card" id="settings">
+  <h2 style="margin-top:0">Add {{ module.name }}</h2>
+  {{ note("settings") }}
+  <div class="callout"><div><b>{{ module.setup_title }}</b>
+    {% for kind, text in module.setup %}<p class="small" style="margin:4px 0">{{ text }}</p>{% endfor %}</div></div>
+  <p><a class="button" href="{{ module.add_url }}">{{ module.add_label }}</a></p>
+</div>
+{% elif not configured %}
 <form method="post" action="/modules/{{ module.id }}" class="card" id="settings">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="_box" value="settings">
   <h2 style="margin-top:0">Add {{ module.name }}</h2>

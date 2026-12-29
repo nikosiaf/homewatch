@@ -124,6 +124,8 @@ class ApiModule(PinnedTLS, Module):
     choices_empty = ""  # shown when the choice list has nothing in it
     list_search = True  # long tick lists get a search box and "only ticked"
     entity_table = False  # the second box is a module's own entity list (_ha_entities.html), not the tick lists
+    add_url = ""  # the module's own page for adding a device, instead of the form on its page
+    add_label = ""
     extra_partial = ""  # a module's own box on its page (a template name), shown while it is enabled
     last_reading_box = True  # the "Last reading" box with tables() and Read now
     read_now_in_settings = False  # Read now in the connection box instead

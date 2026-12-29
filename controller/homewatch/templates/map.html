@@ -18,27 +18,28 @@
 
 {% set KIND = {"ups": "UPS", "modem": "ISP modem", "switch": "switch", "ap": "access point", "host": "host", "port": "port",
    "guest": "VM / container", "device": "device", "bluetooth": "Bluetooth", "proxy": "Bluetooth proxy", "integration": "integration"} %}
-{% macro meta(n) %}<span class="nm-meta">{% if n.ip %}<span class="nm-ip">{{ n.ip }}</span>{% endif %}{% if n.mac %}<span class="nm-mac">{{ n.mac }}</span>{% endif %}{% if n.offline and n.last_seen %}<span class="nm-off">offline, last seen {{ n.last_seen | ts }}</span>{% endif %}</span>{{ forget(n) }}{% endmacro %}
+{% macro off(n) %}{{ 'resting' if n.offline and n.resting else 'off' if n.offline }}{% endmacro %}
+{% macro meta(n) %}<span class="nm-meta">{% if n.ip %}<span class="nm-ip">{{ n.ip }}</span>{% endif %}{% if n.mac %}<span class="nm-mac">{{ n.mac }}</span>{% endif %}{% if n.offline and n.last_seen %}<span class="{{ 'quiet' if n.resting else 'nm-off' }}">{{ 'off' if n.resting else 'offline' }}, last seen {{ n.last_seen | ts }}</span>{% endif %}</span>{{ forget(n) }}{% endmacro %}
 {% macro forget(n) %}{% if n.offline and n.last_seen and n.id and not n.kids and n.kind in ('device', 'proxy', 'bluetooth') %}<form class="inline nm-forget" method="post" action="/map/forget">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="node" value="{{ n.id }}">
   <button class="secondary small" title="Take it off the map. It comes back if it is seen on the network again.">Forget</button></form>{% endif %}{% endmacro %}
 {% macro through(items) %}{% if items %}<details class="nm-under"><summary>{{ items | length }} through it</summary><ul class="nm-list">
-  {% for t in items %}<li class="{{ 'off' if t.offline }}"><b>{{ t.name }}</b> <span class="quiet">{{ KIND.get(t.kind, t.kind) }}{% if t.via and t.via not in ('wired', 'Wi-Fi') %} · {{ t.via }}{% endif %}</span> {{ meta(t) }}
+  {% for t in items %}<li class="{{ off(t) }}"><b>{{ t.name }}</b> <span class="quiet">{{ KIND.get(t.kind, t.kind) }}{% if t.via and t.via not in ('wired', 'Wi-Fi') %} · {{ t.via }}{% endif %}</span> {{ meta(t) }}
     {{ through(t.through) }}</li>{% endfor %}</ul></details>{% endif %}{% endmacro %}
-{% macro device(d) %}<div class="nm-box k-{{ d.kind }} {{ 'off' if d.offline }}">
+{% macro device(d) %}<div class="nm-box k-{{ d.kind }} {{ off(d) }}">
   {% if d.port %}<div class="nm-port">{{ d.port }}</div>{% endif %}
   <b>{{ d.name }}</b>{% if d.ref %} <span class="quiet small">(above)</span>{% endif %}<div class="small quiet">{{ KIND.get(d.kind, d.kind) }}</div>
   <div class="small">{{ meta(d) }}</div>
   {{ through(d.through) }}
   {% if d.wifi %}<details class="nm-wifi" open><summary>Wi-Fi · {{ d.wifi | selectattr('offline', 'undefined') | list | length }} on{% set off = d.wifi | selectattr('offline') | list | length %}{% if off %}, {{ off }} offline{% endif %}</summary>
-    <ul class="nm-list">{% for w in d.wifi %}<li class="{{ 'off' if w.offline }}"><b>{{ w.name }}</b> {{ meta(w) }}{{ through(w.through) }}</li>{% endfor %}</ul></details>{% endif %}
+    <ul class="nm-list">{% for w in d.wifi %}<li class="{{ off(w) }}"><b>{{ w.name }}</b> {{ meta(w) }}{{ through(w.through) }}</li>{% endfor %}</ul></details>{% endif %}
 </div>{% endmacro %}
 
 {% macro pid(d) %}p-{{ d.id | replace(':', '-') | replace('/', '-') | replace('.', '-') | replace(' ', '-') }}{% endmacro %}
-{% macro box(d) %}{% if d.kids %}<button type="button" class="nm-box k-{{ d.kind }} {{ 'off' if d.offline }}" data-open="{{ pid(d) }}" aria-expanded="false">{% else %}<div class="nm-box k-{{ d.kind }} {{ 'off' if d.offline }}">{% endif %}
+{% macro box(d) %}{% if d.kids %}<button type="button" class="nm-box k-{{ d.kind }} {{ off(d) }}" data-open="{{ pid(d) }}" aria-expanded="false">{% else %}<div class="nm-box k-{{ d.kind }} {{ off(d) }}">{% endif %}
   {% if d.port %}<span class="nm-port">{{ d.port }}</span>{% endif %}
   <b>{{ d.name }}{% if d.new %} <span class="badge s1" title="New on the network: mark it as known on the Status page">new</span>{% endif %}</b><span class="small quiet nm-kind">{{ d.role if d.role and d.role != d.name else KIND.get(d.kind, d.kind) }}{% if d.via and d.via not in ('wired', 'Wi-Fi', 'MikroTik') %} · {{ d.via }}{% endif %}</span>
-  {% if d.detail %}<span class="small {{ 'nm-off' if 'BATTERY' in d.detail or d.offline }}">{{ d.detail }}</span>{% endif %}
+  {% if d.detail %}<span class="small {{ 'nm-off' if 'BATTERY' in d.detail or (d.offline and not d.resting) }}">{{ d.detail }}</span>{% endif %}
   <span class="small">{{ meta(d) }}</span>
   {% if d.kids %}<span class="nm-more small">{{ d.kids | length }} {{ 'on Wi-Fi' if d.wifi and not d.through else 'below' }}</span>{% endif %}
 {% if d.kids %}</button>{% else %}</div>{% endif %}{% endmacro %}

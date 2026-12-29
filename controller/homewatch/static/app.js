@@ -697,3 +697,16 @@ document.addEventListener("click", function (e) {
 document.addEventListener("click", function (e) {
   if (e.target.closest("[data-print]")) window.print();
 });
+
+// A command with a Copy button: "Copied" for a moment, or the text selected when the browser doesn't allow copying.
+document.addEventListener("click", function (e) {
+  const b = e.target.closest("[data-copy]");
+  if (!b) return;
+  const pre = document.getElementById(b.dataset.copy);
+  function select() { getSelection().selectAllChildren(pre); }
+  if (!navigator.clipboard) { select(); return; }
+  navigator.clipboard.writeText(pre.textContent).then(function () {
+    b.textContent = "Copied";
+    setTimeout(function () { b.textContent = "Copy"; }, 2000);
+  }, select);
+});

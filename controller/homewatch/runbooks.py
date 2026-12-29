@@ -32,6 +32,22 @@ DEFAULTS = {
     "synology.storage": "Storage Manager: a degraded pool needs a disk replaced; make sure the backups are fresh.",
     "ups.power": "The UPS is on battery: is the power out at home? Shut down what can't run on battery for long.",
     "docker.stopped": "Look at the container's log (docker logs <name>) and start it again.",
+    "windows.api": "The PC answers but homeWatch can't read it: on the PC, look whether the service windows_exporter runs. If "
+                   "the PC was reinstalled, run the commands from its Edit page again.",
+    "windows.each": "Press Test on the PC's Edit page: it shows which part fails and what to do about it.",
+    "windows.updates": "On the PC: Settings → Windows Update, install what is waiting and restart it.",
+    "windows.hardware": "A failing or worn disk: make a backup now and replace it. Nearly full: Settings → System → Storage. "
+                        "Hardware errors or unexpected shutdowns: Event Viewer → System (WHEA-Logger, Kernel-Power); check "
+                        "power, cooling and memory.",
+    "windows.security": "Open Windows Security on the PC. After a threat, look at Protection history. Many failed logins: Event "
+                        "Viewer → Security, event 4625 names the account and where they came from.",
+    "windows.support": "Settings → Windows Update offers the next Windows 11 release. Without it the PC gets no more security updates.",
+    "windows.stability": "Reliability Monitor (perfmon /rel) shows what crashed and what was installed just before. A device "
+                         "with an error code: Device Manager, update or reinstall its driver.",
+    "windows.services": "Start the service on the PC (services.msc) and set it to start automatically. If it is not found, correct its "
+                        "name on the PC's Edit page.",
+    "windows.seen": "Switch the PC on and let it update. If it was on: its address changed, or its firewall doesn't let "
+                    "homeWatch in. If it is gone for good, remove it on its Edit page.",
     "mikrotik.ports": "A chosen port is down: check the cable and the device on it (the Map shows what is there).",
     "unifi.devices": "An access point is offline: check its PoE port and cable; the Map shows which switch port.",
 }
