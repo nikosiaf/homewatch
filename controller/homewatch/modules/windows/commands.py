@@ -18,9 +18,8 @@ import bcrypt
 
 VERSION = "0.32.2"
 RELEASE = f"https://github.com/prometheus-community/windows_exporter/releases/download/v{VERSION}"
-# SHA-256 of the release's installers (from its sha256sums.txt)
-MSI = {"AMD64": ("amd64", "03978be4ba62fcc3577e8c30e7dedc6f97fdae0dc2d65cd09aba5b1db8b26719"),
-       "ARM64": ("arm64", "7e1de639ffb23023c7a5b03c2f4f7d35ae16d2befd1890786f8bb7d7a05dd16b")}
+# SHA-256 of the release's amd64 installer (from its sha256sums.txt)
+MSI_SHA256 = "03978be4ba62fcc3577e8c30e7dedc6f97fdae0dc2d65cd09aba5b1db8b26719"
 COLLECTORS = "os,system,cpu,cpu_info,memory,logical_disk,diskdrive,dmi,license,service,update,textfile"
 TASK_PATH = "/static/windows/homewatch-task.ps1"
 TASK_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
@@ -72,7 +71,7 @@ def check_ip(ip: str) -> str:
 
 
 def build(username: str, password: str, port: int, hw_ip: str, hw_url: str) -> tuple[dict[str, str], str]:
-    """({"install", "task", "task_by_hand", "localsystem", "remove"}, "") or ({}, what is wrong)."""
+    """({"install", "task", "localsystem"}, "") or ({}, what is wrong)."""
     if err := check_login(username, password):
         return {}, err
     if not (isinstance(port, int) and 1 <= port <= 65535):
@@ -84,13 +83,8 @@ def build(username: str, password: str, port: int, hw_ip: str, hw_url: str) -> t
     hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt(10)).decode()
     return {
         "install": _install(username, hashed, port, ip),
-        "task": _task(f"""  $new = Join-Path $dir 'homewatch-task.new'
-  & "$env:SystemRoot\\System32\\curl.exe" -k -fsS --proto '=https' -o $new '{url}{TASK_PATH}'
-  if ($LASTEXITCODE -ne 0) {{ throw 'Could not download the script from homeWatch.' }}"""),
-        "task_by_hand": _task("""  $new = Join-Path $dir 'homewatch-task.new'
-  Copy-Item -LiteralPath (Join-Path $env:USERPROFILE 'Downloads\\homewatch-task.ps1') -Destination $new -Force"""),
+        "task": _task(url),
         "localsystem": "sc.exe config windows_exporter obj= LocalSystem\nRestart-Service windows_exporter",
-        "remove": _REMOVE,
     }, ""
 
 
@@ -111,8 +105,8 @@ def _folder(extra: str = "") -> str:
 
 def _install(username: str, hashed: str, port: int, ip: str) -> str:
     reader = f" '*{service_sid('windows_exporter')}:(OI)(CI)RX'"
-    amd, arm = MSI["AMD64"], MSI["ARM64"]
     return f"""{_START}
+  if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {{ throw 'This installs on 64-bit Intel and AMD PCs only. Nothing was installed.' }}
 {_folder(reader)}
 
   # the exporter's certificate, made on this PC and kept when this runs again
@@ -136,12 +130,14 @@ def _install(username: str, hashed: str, port: int, ip: str) -> str:
     'web:', '  config:', "    file: '$web'"))
 
   # windows_exporter {VERSION}, only when it is exactly the file its project released
-  if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') {{ $arch = '{arm[0]}'; $sha = '{arm[1]}' }}
-  else {{ $arch = '{amd[0]}'; $sha = '{amd[1]}' }}
   $msi = Join-Path $dir 'windows_exporter.msi'
-  & "$env:SystemRoot\\System32\\curl.exe" -fsSL --proto '=https' -o $msi "{RELEASE}/windows_exporter-{VERSION}-$arch.msi"
+  & "$env:SystemRoot\\System32\\curl.exe" -fsSL --proto '=https' -o $msi "{RELEASE}/windows_exporter-{VERSION}-amd64.msi"
   if ($LASTEXITCODE -ne 0) {{ throw 'Could not download windows_exporter.' }}
-  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $msi).Hash -ne $sha) {{ Remove-Item $msi; throw 'The downloaded windows_exporter is not the released file. Nothing was installed.' }}
+  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $msi).Hash -ne '{MSI_SHA256}') {{ Remove-Item $msi; throw 'The downloaded windows_exporter is not the released file. Nothing was installed.' }}
+  Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object {{ $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'windows_exporter*' }} | ForEach-Object {{
+    $old = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/x', $_.PSChildName, '/qn', '/norestart'
+    if ($old.ExitCode -notin 0, 3010) {{ throw "Removing the old windows_exporter failed with code $($old.ExitCode)." }}
+  }}
   $run = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart',
     'ENABLED_COLLECTORS="{COLLECTORS}"', "CONFIG_FILE=`"$config`"",
     'LISTEN_PORT="{port}"', 'REMOTE_ADDR="{ip}"', 'ADDLOCAL=FirewallException',
@@ -160,12 +156,14 @@ def _install(username: str, hashed: str, port: int, ip: str) -> str:
 }}"""
 
 
-def _task(get_script: str) -> str:
+def _task(url: str) -> str:
     return f"""{_START}
 {_folder()}
 
   # the script, only when it is exactly the one this page was made for
-{get_script}
+  $new = Join-Path $dir 'homewatch-task.new'
+  & "$env:SystemRoot\\System32\\curl.exe" -k -fsS --proto '=https' -o $new '{url}{TASK_PATH}'
+  if ($LASTEXITCODE -ne 0) {{ throw 'Could not download the script from homeWatch.' }}
   if ((Get-FileHash -Algorithm SHA256 -LiteralPath $new).Hash -ne '{task_sha256()}') {{ Remove-Item $new; throw 'This is not the script homeWatch expects. Nothing was installed.' }}
   $script = Join-Path $dir 'homewatch-task.ps1'
   Move-Item -LiteralPath $new -Destination $script -Force
@@ -181,10 +179,3 @@ def _task(get_script: str) -> str:
   'Done. The first results are there in about a minute.'
 }}"""
 
-
-_REMOVE = f"""{_START}
-  Unregister-ScheduledTask -TaskName 'homeWatch' -Confirm:$false -ErrorAction SilentlyContinue
-  $app = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object {{ $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'windows_exporter*' }}
-  foreach ($a in $app) {{ Start-Process msiexec.exe -Wait -ArgumentList '/x', $a.PSChildName, '/qn', '/norestart' }}
-  Remove-Item -LiteralPath (Join-Path $env:ProgramFiles 'homeWatch') -Recurse -Force
-}}"""

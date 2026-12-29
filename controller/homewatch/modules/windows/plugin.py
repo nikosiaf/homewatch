@@ -17,10 +17,10 @@ from ...auth import audit
 from ...metrics import lines
 from .. import OK, DevEvent
 from ..apibase import ApiError, ApiModule, why
-from ..pinning import fetch_certificate, fingerprint, pinned_context
+from ..pinning import CHANGED, fetch_certificate, fingerprint, pinned_context
 from . import commands, servicing
 from .checks import CHECKS, COLLECTORS, count, evaluate
-from .parse import reading
+from .parse import carry, reading
 
 PORT = 9182
 CONNECT_S = 5  # a PC on the home network answers at once, or it is off
@@ -194,7 +194,7 @@ class WindowsModule(ApiModule):
     async def note_changes(self, rt, settings, error):
         changed = [p for p in settings.get("pcs", []) if "certificate changed" in self.errors.get(address(p), "")]
         if changed:
-            await super().note_changes(rt, settings | {"pcs": changed}, error)
+            await super().note_changes(rt, settings | {"pcs": changed}, CHANGED)
 
     @staticmethod
     async def _read(pc: dict, password: str, tls) -> dict:
@@ -238,7 +238,7 @@ class WindowsModule(ApiModule):
             kept = self._keep(address(pc), facts, now)
             out.append(kept | {"addr": address(pc), "name": pc["name"], "state": state, "error": error})
         on = sum(p["state"] == "on" for p in out)
-        if self.errors and not on:
+        if self.errors and not on and not any(p["state"] == "off" and p["facts"] for p in out):
             raise ApiError("; ".join(f"{p['name']}: {p['error']}" for p in out if p["error"]))
         off = sum(p["state"] == "off" for p in out)
         return {"pcs": out, "_summary": f"{count(on, 'PC')} on" + (f", {off} off" if off else "") if out else "no PC to watch"}
@@ -247,8 +247,7 @@ class WindowsModule(ApiModule):
         k = self.kept.get(addr) or {"facts": None, "read_ts": None, "since": now, "down": {}, "cpu": None}
         if facts:
             was = k["facts"] or {}
-            # what the PC is doesn't vanish because one collector failed this time
-            facts = facts | {x: was[x] for x in ("os", "hw", "cpu") if was.get(x) and not facts[x]}
+            facts = carry(was, facts)
             old, boot = was.get("cpu_time"), facts["boot"] or 0
             k = k | {"facts": facts, "read_ts": now, "cpu": busy(old, facts["cpu_time"]),
                      # a service that wasn't running before the PC started gets the time from that start
@@ -299,8 +298,9 @@ class WindowsModule(ApiModule):
             if on:
                 row |= {"cpu_percent": p["cpu"], "memory_total_bytes": f["ram"],
                         "memory_used_bytes": f["ram"] - f["ram_free"] if f["ram"] and f["ram_free"] is not None else None}
-                disks += [(tags | {"volume": v["volume"]}, {"used_bytes": v["size"] - v["free"], "total_bytes": v["size"]})
-                          for v in f["volumes"]]
+                if f["collectors"].get("logical_disk") is not False:
+                    disks += [(tags | {"volume": v["volume"]}, {"used_bytes": v["size"] - v["free"], "total_bytes": v["size"]})
+                              for v in f["volumes"]]
             pcs.append((tags, row))
         return lines("hw_windows_pc", pcs, self.snap_ts) + lines("hw_windows_disk", disks, self.snap_ts)
 

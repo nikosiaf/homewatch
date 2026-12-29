@@ -5,11 +5,11 @@
 {{ block("cmd-install", blocks.install) }}
 <p><b>Then: homeWatch's task.</b> <a href="{{ script }}" target="_blank" rel="noopener">Read the script</a> first if you like: the command installs it only when it is exactly that file.</p>
 {{ block("cmd-task", blocks.task) }}
-<details><summary>If the PC can't download the script from homeWatch</summary>
-  <p class="small">Save <a href="{{ script }}" download>homewatch-task.ps1</a> to the PC's Downloads folder, then paste this instead:</p>
-  {{ block("cmd-hand", blocks.task_by_hand) }}</details>
 <details><summary>If Test shows that <code>update</code> or <code>dmi</code> failed</summary>
   <p class="small">The exporter runs under an account of its own without administrator rights. If that isn't enough on this PC, let it run as LocalSystem, the installer's own default:</p>
   {{ block("cmd-system", blocks.localsystem) }}</details>
-<details><summary>To take it all off the PC again</summary>{{ block("cmd-remove", blocks.remove) }}</details>
+<details><summary>To take it all off the PC again</summary>
+  <ol class="small"><li>Settings → Apps → Installed apps: uninstall <b>windows_exporter</b>.</li>
+    <li>Task Scheduler → Task Scheduler Library: delete the task <b>homeWatch</b>.</li>
+    <li>Delete the folder <code>C:\Program Files\homeWatch</code>.</li></ol></details>
 {% endif %}

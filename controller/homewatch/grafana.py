@@ -676,8 +676,6 @@ def windows() -> dict:
            "percent", minimum=0, maximum=100, calcs=("mean", "max")),
         ts("Drives", [(f'100 * hw_windows_disk_used_bytes{{{S}}} / hw_windows_disk_total_bytes{{{S}}}', "{{pc}} {{volume}}")],
            "percent", minimum=0, maximum=100, fill=0, calcs=("lastNotNull",)),
-        ts("Drives, space used", [(f'hw_windows_disk_used_bytes{{{S}}}', "{{pc}} {{volume}}")], "bytes", minimum=0, fill=0,
-           calcs=("lastNotNull",)),
     ], "Windows PCs: when they are on, processor, memory and drives.", time="now-7d")
 
 

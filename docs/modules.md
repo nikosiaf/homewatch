@@ -348,7 +348,11 @@ To add a PC:
 - Give it a fixed address (a DHCP reservation on your router).
 - **Add PC**: enter its name and address, then **Show the commands**. On the PC open **Terminal (Admin)** and
   paste each one whole. The commands check what they download against a known SHA-256 before running it, and
-  keep their files in `C:\Program Files\homeWatch`, where only administrators and SYSTEM can write.
+  keep their files in `C:\Program Files\homeWatch`, where only administrators and SYSTEM can write. The first one
+  installs on 64-bit Intel and AMD PCs only.
+- To change the port, homeWatch's address or the password, run the first command again: it removes the installed
+  windows_exporter and installs it with the current settings (not yet verified on a real PC). If you had switched it
+  to LocalSystem, do that again afterwards.
 - **Test** shows for each part whether homeWatch can read it, and the PC's certificate fingerprint. Compare
   that with the one the first command showed, then **Save**. homeWatch logs in only to that certificate.
 - If Test shows `update` or `dmi` as failed, the exporter's account lacks a right on that PC: use the command
@@ -360,7 +364,8 @@ console shows (for example HASS.Agent). Programs in your own session, with an ic
 **A PC that is off is not a problem.** homeWatch keeps its last reading, also over its own restart, and shows it
 in the checks ("off now"), on the PC's card and in grey on the Map. A PC that doesn't answer at all counts as
 off, so a blocked port or a changed address looks the same: "PCs seen" reports it after 14 days. What happened in
-"the last 24 hours" counts for 24 hours after the last reading.
+"the last 24 hours" counts for 24 hours after homeWatch's task wrote it. A part that can't be read this time keeps
+its last value.
 
 The page has a card per PC: model, serial number, BIOS, processor, memory, Windows release and the day its
 updates end, disks with their wear and temperature, security settings and how long it was on in the last 7 and
@@ -379,8 +384,10 @@ Home Assistant. A Windows build or BIOS change is an entry in History, not a pro
 | PCs seen | not on for 14 days | |
 
 - **Updates** lists a security or critical update waiting over 7 days, a needed restart, and nothing installed for
-  30 days. The two clocks are quiet in the 3 days after a Patch Tuesday (the second Tuesday of the month).
+  30 days. The two clocks are quiet in the 3 days after a Patch Tuesday (the second Tuesday of the month); a to-do
+  that is already open stays open.
   Optional and preview updates don't count.
+- **Stability** leaves out devices you disabled yourself (Device Manager code 22).
 - **Release supported** uses Microsoft's dates for the PC's edition. A release homeWatch doesn't know yet is shown
   as "release unknown", without a warning.
 - **Another antivirus** switches Defender's real-time protection off, which is reported. Switch the Security check
@@ -388,7 +395,8 @@ Home Assistant. A Windows build or BIOS change is an entry in History, not a pro
 - **Failed logins** are counted only if Windows records them (audit policy "Logon: Failure").
 - A disk or virtual machine that doesn't report wear or temperature shows "–", without a warning.
 
-To remove a PC, use **Edit → Remove**, and on the PC the last command on that page.
+To remove a PC, use **Edit → Remove**. Then on the PC uninstall **windows_exporter** (Settings → Apps), delete the
+task **homeWatch** in Task Scheduler and delete the folder `C:\Program Files\homeWatch`.
 
 ## How often each module is read
 

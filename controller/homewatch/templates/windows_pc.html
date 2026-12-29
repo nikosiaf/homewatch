@@ -47,8 +47,8 @@
 <form method="post" action="/modules/windows/pc/remove" class="card">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="addr" value="{{ pc.addr }}">
   <h2 style="margin-top:0">Remove</h2>
-  <p class="quiet small">homeWatch forgets the PC, its password and its last reading. What was installed on the PC stays there: the commands above
-    include one that removes it.</p>
+  <p class="quiet small">homeWatch forgets the PC, its password and its last reading. What was installed on the PC stays there: <b>Show the commands</b>
+    above also lists the steps to remove it.</p>
   <button class="danger" data-confirm="Remove {{ pc.name }} from homeWatch?">Remove</button>
 </form>
 {% endif %}

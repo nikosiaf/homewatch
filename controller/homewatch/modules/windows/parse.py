@@ -16,6 +16,11 @@ _ESCAPE = {"n": "\n"}
 _PLACEHOLDERS = {"default string", "not specified", "not applicable", "to be filled by o.e.m.", "system product name",
                  "system manufacturer", "system serial number", "system version", "system sku", "sku", "none", "n/a",
                  "unknown", "0", "0.0"}
+# the values each part of homeWatch's task writes
+_SECTIONS = {"defender": ("realtime", "mode", "signatures", "threats_active", "threats_new"), "firewall": ("firewall",),
+             "hardware_events": ("whea", "power"), "crashes": ("bsod", "crashes"), "devices": ("devices",),
+             "disks": ("disks",), "secure_boot": ("secure_boot",), "tpm": ("tpm_present", "tpm_ready"),
+             "smb1": ("smb1",), "settings": ("rdp", "uac"), "logins": ("logins",), "reboot": ("reboot",)}
 MACHINE = ("system_vendor", "product_name", "product_family", "product_sku", "product_serial", "product_uuid",
            "bios_vendor", "bios_version", "bios_date", "bios_release", "board_vendor", "board_name", "board_version")
 
@@ -97,6 +102,25 @@ def reading(text: str, watch: list[str]) -> dict:
         "services": {w: _service(m, w) for w in watch},
         "task": _task(m, one, by, labels),
     }
+
+
+def carry(was: dict, new: dict) -> dict:
+    """new, with the last value of whatever couldn't be read this time. A task value carried over keeps the time it
+    was written, in task["old"]."""
+    out = new | {k: was[k] for k in ("os", "hw", "cpu", "ram", "boot", "license", "volumes", "drives", "updates")
+                 if was.get(k) and not new[k]}
+    if new["collectors"].get("service") is False:
+        out["services"] = {s: st for s, st in was.get("services", {}).items() if s in new["services"]}
+    old, task = was.get("task"), new["task"]
+    if not task:
+        out["task"] = old
+    elif old:
+        task, written = dict(task), {}
+        for k in (k for section in task["failed"] for k in _SECTIONS.get(section, ())):
+            if task[k] in (None, "", {}, []):
+                task[k], written[k] = old[k], old.get("old", {}).get(k, old["ts"])
+        out["task"] = task | {"old": written}
+    return out
 
 
 def by_mode(rows) -> dict | None:

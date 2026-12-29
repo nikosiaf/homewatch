@@ -321,3 +321,55 @@ def test_a_paused_pc_is_not_read(rt, pc):
     before = len(pc.seen)
     res = run(rt)
     assert len(pc.seen) == before and all(r.status == OK for r in res.values())
+
+
+def test_a_changed_certificate_can_be_accepted_while_another_pc_is_on(rt, pc, tmp_path):
+    add(rt, pc)
+    (tmp_path / "lab").mkdir()
+    second = PC(tmp_path / "lab")
+    add(rt, second, name="lab")
+    other = pc.again()
+    try:
+        assert "certificate changed" in run(rt)["each"].detail
+        row = next(r for r in rt.win.cert_rows(rt) if r["host"] == pc.address)
+        assert row["new_fp"] and rt.win.trust_certificate(rt, pc.address, row["new_fp"], User) == ""
+        assert run(rt)["each"].status == OK
+    finally:
+        other.close()
+        second.close()
+
+
+def test_an_unreadable_pc_does_not_hide_one_that_is_off(rt, pc, tmp_path, monkeypatch):
+    pc.text = METRICS.replace("homewatch_smb1_enabled 0", "homewatch_smb1_enabled 1")
+    add(rt, pc)
+    second = PC(tmp_path)
+    add(rt, second, name="lab")
+    run(rt)
+    off(monkeypatch, pc.address)
+    second.close()
+    res = run(rt, NOW + 300)
+    assert res["api"].status == OK and "lab: the port is closed" in res["each"].detail
+    assert res["security"].status == WARNING and "desk (off now)" in res["security"].detail
+
+
+def test_what_cannot_be_read_now_keeps_its_last_value(rt, pc):
+    bad = (METRICS.replace('status="OK"} 1', 'status="OK"} 0').replace('status="Pred Fail"} 0', 'status="Pred Fail"} 1')
+           .replace("homewatch_defender_realtime_enabled 1", "homewatch_defender_realtime_enabled 0"))
+    pc.text = bad
+    add(rt, pc, services="HASS.Agent")
+    before = run(rt)
+    assert before["hardware"].status == ERROR and before["security"].status == ERROR
+    gone = ("windows_diskdrive_", "windows_logical_disk_", "windows_service_", "homewatch_defender_")
+    text = "\n".join(x for x in bad.splitlines() if not x.startswith(gone))
+    for collector in ("diskdrive", "logical_disk", "service"):
+        text = text.replace(f'success{{collector="{collector}"}} 1', f'success{{collector="{collector}"}} 0')
+    pc.text = text.replace('section="defender"} 1', 'section="defender"} 0') + "\n"
+    res = run(rt, NOW + 300)
+    assert res["hardware"].status == ERROR and "Pred Fail" in res["hardware"].detail and res["hardware"].value == 60
+    assert res["security"].status == ERROR and "real-time protection is off" in res["security"].detail
+    assert "not found" not in res["services"].detail and "1 service running" in res["services"].detail
+    assert not [x for x in rt.win.series("home") if x.startswith("hw_windows_disk,")]
+    pc.text = "\n".join(x for x in METRICS.splitlines() if not x.startswith("homewatch_")) + "\n"
+    assert run(rt, NOW + 600)["security"].status == ERROR  # no textfile at all
+    pc.text = METRICS
+    assert run(rt, NOW + 900)["security"].status == OK

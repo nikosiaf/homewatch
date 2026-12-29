@@ -91,7 +91,7 @@ def test_security_update_waiting_a_week():
 
 def test_the_clocks_are_quiet_for_three_days_after_a_patch_tuesday():
     r = run(pc(updates={"pending": [security_update(38)], "installed": NOW - 40 * DAY}))["updates"]
-    assert r.status == OK
+    assert r.status == OK and r.unknown  # held, not done: an open to-do stays
     r = run(pc(at=LATER, updates={"pending": [security_update(38, LATER)], "installed": LATER - 40 * DAY}), now=LATER)["updates"]
     assert r.status == WARNING and "nothing installed for 40 days" in r.detail
 
@@ -124,6 +124,11 @@ def test_clocks_of_a_pc_that_is_off_stand_still():
     assert run(p, now=LATER + 60 * DAY)["updates"].status == OK
 
 
+def test_a_pc_read_in_the_quiet_days_and_then_off_does_not_stay_calm():
+    p = pc(state="off", updates={"pending": [security_update(38)]})
+    assert run(p, now=LATER)["updates"].status == WARNING
+
+
 # ---- hardware ---------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("over, status, word", [
     ({"drives": [{"id": "0", "model": "Example SSD", "size": 1, "status": "Pred Fail"}]}, ERROR, "Example SSD: Pred Fail"),
@@ -148,6 +153,11 @@ def test_events_of_the_last_day_are_over_a_day_later():
     p = pc(state="off", at=NOW - 2 * DAY, task={"bsod": 1, "whea": 1, "logins": 50, "crashes": {"a.exe": 9}})
     res = run(p, now=NOW)
     assert [res[k].status for k in ("stability", "hardware", "security")] == [OK, OK, OK]
+
+
+def test_the_day_counts_from_when_the_task_wrote_not_from_the_reading():
+    p = pc(task={"bsod": 1, "ts": NOW - 5 * DAY})
+    assert run(p)["stability"].status == OK
 
 
 # ---- security ---------------------------------------------------------------------------------------------------

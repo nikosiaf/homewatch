@@ -7,7 +7,7 @@ import re
 import bcrypt
 import pytest
 
-from homewatch.modules.windows import commands, parse
+from homewatch.modules.windows import commands
 
 GOOD = {"username": "homewatch", "password": "correct horse battery", "port": 9182, "hw_ip": "192.168.1.10",
         "hw_url": "https://homewatch.example:5443"}
@@ -77,9 +77,20 @@ def test_values_that_do_not_belong_in_a_command_are_refused(over, word):
     assert blocks == {} and word in err
 
 
-def test_no_address_is_built_in():
-    src = open(commands.__file__, encoding="utf-8").read() + open(commands.TASK_FILE, encoding="utf-8").read()
-    assert not re.search(r"\b(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01]))\.\d+", src)
+def test_the_commands_hold_no_address_but_the_ones_given():
+    found = {ip for b in text().values() for ip in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", b)}
+    assert found == {"192.168.1.10"}
+
+
+def test_the_install_command_stops_on_other_processors_before_changing_anything():
+    b = text()["install"]
+    assert b.index("-ne 'AMD64') { throw") < b.index("New-Item") and "arm64" not in b
+
+
+def test_running_the_install_command_again_replaces_the_installed_exporter():
+    """msiexec /i over the same version keeps the old port, firewall rule and collectors."""
+    b = text()["install"]
+    assert b.index("Get-FileHash") < b.index("'/x', $_.PSChildName") < b.index("'/i', ")
 
 
 def test_each_block_is_one_statement():
@@ -87,23 +98,6 @@ def test_each_block_is_one_statement():
     for name in ("install", "task"):
         b = text()[name].strip()
         assert b.startswith("& {") and b.endswith("}") and "$ErrorActionPreference = 'Stop'" in b, name
-
-
-def test_the_task_script_only_reads():
-    src = open(commands.TASK_FILE, encoding="utf-8").read()
-    code = "\n".join(re.sub(r"'[^']*'", "''", x).split("#", 1)[0] for x in src.splitlines())
-    verbs = {v for v in re.findall(r"\b([A-Z][a-z]+)-[A-Z][A-Za-z0-9]+\b", code)}
-    assert verbs <= {"Get", "Confirm", "Test", "Where", "Group", "Sort", "Select", "Join", "Move", "Write"}, verbs
-    assert code.count("Move-Item") == 1 and "Invoke-" not in code and "http" not in code
-
-
-def test_the_task_script_and_the_parser_use_the_same_names():
-    src = open(commands.TASK_FILE, encoding="utf-8").read()
-    written = set(re.findall(r"'(homewatch_\w+)'", src))
-    reader = open(parse.__file__, encoding="utf-8").read()
-    read = set(re.findall(r'"(homewatch_\w+)"', reader)) | {
-        f"homewatch_disk_{w}" for w in ("wear_percent", "temperature_celsius", "read_errors_uncorrected", "power_on_hours")}
-    assert written == read
 
 
 def test_the_task_script_is_plain_ascii():

@@ -51,7 +51,7 @@ CHECKS = [
              help="Days until Microsoft stops updating the PC's Windows 11 release. ERROR after that day."),
     CheckDef("stability", "Stability", "api", unit="crashes", warn=3, editable=("warn",),
              help="ERROR after a blue screen in the last 24 hours. WARNING when the same app crashed this many times in "
-                  "24 hours, or a device or driver reports an error."),
+                  "24 hours, or a device or driver reports an error (not one you disabled yourself)."),
     CheckDef("services", "Services running", "api",
              help="WARNING when a service on the PC's \"must be running\" list is stopped over 5 minutes while the PC is on."),
     CheckDef("seen", "PCs seen", "api", unit="days", warn=14, editable=("warn",),
@@ -105,9 +105,12 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
                     found.append((lv, f"{name}: " + ", ".join(texts)))
         return found
 
-    def last_day(p, value):
-        """A count of the 24 hours before the reading; once the reading is a day old, those are over."""
-        return value if value and now - p["read_ts"] < DAY else 0
+    def last_day(p, key, value):
+        """A count of the 24 hours before the task wrote it; a day later, those are over."""
+        if not value:
+            return 0
+        task = p["facts"]["task"]
+        return value if now - task.get("old", {}).get(key, task["ts"]) < DAY else 0
 
     # ---- reading
     def unread(f, p):
@@ -126,24 +129,28 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         f"{count(len(on), 'PC')} on, {len(pcs) - len(on)} off" if on else "no PC is on now")
 
     # ---- updates: as of each PC's last reading
+    calm, held = servicing.just_released(day(now)), []
+
     def updates(f, p):
         at, found = p["read_ts"], []
-        calm, u = servicing.just_released(day(at)), f["updates"] or {"pending": [], "installed": None}
+        clocks, u = held if calm else found, f["updates"] or {"pending": [], "installed": None}
         ages = [at - x["published"] for x in u["pending"] if x["published"] and is_security(x)]
         late = [a for a in ages if a > UPDATE_DAYS * DAY]
-        if late and not calm:
-            found.append((WARNING, f"{count(len(late), 'security update')} waiting {max(late) / DAY:.0f} days"))
+        if late:
+            clocks.append((WARNING, f"{count(len(late), 'security update')} waiting {max(late) / DAY:.0f} days"))
         if f["task"] and f["task"]["reboot"]:
             found.append((WARNING, "reboot needed"))
-        if u["installed"] and at - u["installed"] > INSTALL_DAYS * DAY and not calm:
-            found.append((WARNING, f"nothing installed for {(at - u['installed']) / DAY:.0f} days"))
+        if u["installed"] and at - u["installed"] > INSTALL_DAYS * DAY:
+            clocks.append((WARNING, f"nothing installed for {(at - u['installed']) / DAY:.0f} days"))
         return found
 
     todo = each(updates)
     unknown = [p["name"] for p in pcs if not (p["facts"] and p["facts"]["updates"])]
     coming = f"next updates {nice(servicing.next_patch_tuesday(day(now)))}"
     add("updates", [(lv, t) for lv, t in todo[:-1]] + [(lv, f"{t}; {coming}") for lv, t in todo[-1:]],
-        ("not read: " + ", ".join(unknown) if unknown else f"up to date; {coming}"), unknown=bool(unknown))
+        ("not read: " + ", ".join(unknown) if unknown else
+         f"not counted in the days after a Patch Tuesday; {coming}" if held else f"up to date; {coming}"),
+        unknown=bool(unknown or held))
 
     # ---- hardware
     def hardware(f, p):
@@ -158,9 +165,9 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
                 found.append((ERROR if d["wear"] >= WEAR_ERROR else WARNING, f"{name}: {d['wear']:.0f} % worn"))
             if (d["temp"] or 0) >= TEMP_WARN:
                 found.append((WARNING, f"{name}: {d['temp']:.0f} °C"))
-        if n := last_day(p, t.get("whea")):
+        if n := last_day(p, "whea", t.get("whea")):
             found.append((WARNING, f"{count(n, 'hardware error')} in 24 h"))
-        if n := last_day(p, t.get("power")):
+        if n := last_day(p, "power", t.get("power")):
             found.append((WARNING, f"{count(n, 'unexpected shutdown')} in 24 h"))
         return found
 
@@ -174,7 +181,7 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         if t.get("realtime") == 0:
             mode = f" (Defender: {t['mode']})" if t.get("mode") not in ("", "Normal", None) else ""
             found.append((ERROR, f"real-time protection is off{mode}"))
-        if n := t.get("threats_active") or last_day(p, t.get("threats_new")):
+        if n := t.get("threats_active") or last_day(p, "threats_new", t.get("threats_new")):
             found.append((ERROR, f"{count(n, 'threat')} found"))
         if t.get("signatures") and (age := p["read_ts"] - t["signatures"]) > SIGNATURE_DAYS * DAY:
             found.append((WARNING, f"antivirus signatures {age / DAY:.0f} days old"))
@@ -191,7 +198,7 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
             found.append((WARNING, "no TPM"))
         elif t.get("tpm_ready") == 0:
             found.append((WARNING, "TPM not ready"))
-        if (n := last_day(p, t.get("logins"))) >= LOGINS:
+        if (n := last_day(p, "logins", t.get("logins"))) >= LOGINS:
             found.append((WARNING, f"{count(n, 'failed login')} in 15 min"))
         return found
 
@@ -217,16 +224,16 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
     # ---- stability
     def stability(f, p):
         t, found = f["task"] or {}, []
-        if n := last_day(p, t.get("bsod")):
+        if n := last_day(p, "bsod", t.get("bsod")):
             found.append((ERROR, f"{count(n, 'blue screen')} in 24 h"))
         for app, n in sorted(t.get("crashes", {}).items(), key=lambda x: -x[1]):
-            if th["stability"].warn is not None and last_day(p, n) >= max(1, th["stability"].warn):
+            if th["stability"].warn is not None and last_day(p, "crashes", n) >= max(1, th["stability"].warn):
                 found.append((WARNING, f"{app} crashed {n} times in 24 h"))
         if bad := [f"{d['name']} (code {d['code']})" for d in t.get("devices", []) if d["code"] != SWITCHED_OFF]:
             found.append((WARNING, "device problem: " + ", ".join(bad)))
         return found
 
-    crashes = max((last_day(p, n) for p in read for n in (p["facts"]["task"] or {}).get("crashes", {}).values()), default=0)
+    crashes = max((last_day(p, "crashes", n) for p in read for n in (p["facts"]["task"] or {}).get("crashes", {}).values()), default=0)
     add("stability", each(stability), "no blue screens or repeated crashes", crashes, unknown=not read)
 
     # ---- services, only while the PC is on
