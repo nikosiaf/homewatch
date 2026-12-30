@@ -26,10 +26,13 @@
   OPNsense's DHCP leases for the Map: the only privilege that opens them (Services: Dnsmasq DNS/DHCP:
   Settings) would also allow changing Dnsmasq's settings; homeWatch only reads the leases.
 - **Windows PCs:** homeWatch only reads them, over HTTPS with a password stored per address: a password is
-  never sent to another address, also not after importing a configuration. On the PC, the exporter has no
-  administrator rights. The 15-minute task runs as SYSTEM, so its script is installed only when it matches
-  the SHA-256 on the page you copied the command from, into a folder only administrators and SYSTEM can
-  write to. The PC gets a bcrypt hash of the password, not the password.
+  never sent to another address, also not after importing a configuration. On the PC, the exporter
+  runs as SYSTEM, because it can't read Windows Update with fewer rights: a flaw in it would expose the
+  whole PC, so it answers only over HTTPS with the password, the firewall lets in homeWatch's address
+  only, and its program and settings can be changed only with administrator rights. The 15-minute task
+  runs as SYSTEM too, and its script is installed only when it matches the SHA-256 on the page you copied
+  the command from. homeWatch's folder on the PC is open to administrators and SYSTEM only. The PC gets a
+  bcrypt hash of the password, not the password.
 - **Logins:** passwords are hashed with Argon2. Sessions use HttpOnly, Secure, SameSite=Strict
   cookies, and the database holds only hashes of session tokens. Every form is CSRF-protected, and
   logins lock for 5 minutes after 5 failures from one address or 20 on one account.

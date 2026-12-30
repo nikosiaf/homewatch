@@ -24,8 +24,6 @@ def test_install_command_has_the_documented_properties():
     want = "os,system,cpu,cpu_info,memory,logical_disk,diskdrive,dmi,license,service,update,textfile"
     assert f'ENABLED_COLLECTORS="{want}"' in b
     assert "ADDLOCAL=FirewallException" in b and 'REMOTE_ADDR="192.168.1.10"' in b and 'LISTEN_PORT="9182"' in b
-    assert 'SERVICE_ACCOUNT="NT SERVICE\\windows_exporter"' in b
-    assert "S-1-5-32-558" in b and "Restart-Service windows_exporter" in b
     assert "enabled: metrics,bitlocker_status" in b  # not on by default in the exporter
 
 
@@ -117,27 +115,30 @@ def test_the_public_script_holds_nothing_secret_and_is_served_as_is(cfg):
     assert os.path.basename(commands.TASK_FILE) == "homewatch-task.ps1"
 
 
-def rights(block):
-    """The folder's access rules: {account's SID: right}."""
-    return dict(re.findall(r"@\('(S-[\d-]+)', '(\w+)'\)", block))
-
-
-def test_the_service_sid_is_never_looked_up_before_the_service_exists():
-    """On a new PC Windows cannot map the SID or the name to an account until the installer has made the service.
-    icacls and an NTAccount both ask for that; a rule made from a SecurityIdentifier does not."""
-    # a well-known one: NT SERVICE\TrustedInstaller
-    assert commands.service_sid("TrustedInstaller") == "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+def test_the_exporter_runs_as_localsystem_whatever_the_installer_remembers():
+    """An empty SERVICE_ACCOUNT means "keep the remembered one"; only RESET_SETTINGS goes back to LocalSystem."""
     b = text()["install"]
-    before = b[:b.index("'/i', ")]
-    assert commands.service_sid("windows_exporter") in before  # the exporter reads its files at its first start
-    for lookup in ("icacls", "NT SERVICE", "NTAccount", "Translate", "Set-Acl"):
-        assert lookup not in before, lookup
+    assert "'RESET_SETTINGS=1'" in b and set(text()) == {"install", "task"}
+    for gone in ("SERVICE_ACCOUNT", "NT SERVICE", "sc.exe", "S-1-5-80", "S-1-5-32-558"):
+        assert gone not in b, gone
+
+
+def test_done_only_after_the_exporter_asks_for_its_password():
+    b = text(port=9333)["install"]
+    end = b[b.index("'/i', "):]
+    assert "'https://localhost:9333/metrics'" in end and "$state -eq 'Running' -and $code -eq '401'" in end
+    assert "AddSeconds(60)" in end and "ProviderName = 'windows_exporter'" in end
+    assert end.index("curl.exe") < end.index("if (-not $works)") < end.index("throw \"windows_exporter is") < end.index("Done.")
+    assert b.count('curl.exe" -k ') == 1  # any certificate, for the request to this PC only
+    assert "Bypass" not in b and "ServerCertificateValidationCallback" not in b  # nothing left switched off
 
 
 @pytest.mark.parametrize("name", ["install", "task"])
-def test_both_commands_give_the_folder_the_same_rights(name):
-    """Each replaces the whole list, so the order they run in does not matter."""
+def test_both_commands_open_the_folder_to_administrators_and_system_only(name):
+    """Each replaces the whole list, so the order they run in does not matter. Rules made from a SID need no account
+    lookup, which icacls and Set-Acl do."""
     b = text()[name]
-    assert rights(b) == {"S-1-5-32-544": "FullControl", "S-1-5-18": "FullControl",
-                         commands.service_sid("windows_exporter"): "ReadAndExecute"}
-    assert "SetAccessRuleProtection($true, $false)" in b
+    assert "foreach ($sid in 'S-1-5-32-544', 'S-1-5-18')" in b and "SetAccessRuleProtection($true, $false)" in b
+    assert b.count("AddAccessRule") == 1
+    for lookup in ("icacls", "NTAccount", "Translate", "Set-Acl"):
+        assert lookup not in b, lookup
