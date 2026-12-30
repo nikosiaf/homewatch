@@ -60,7 +60,7 @@ less install.sh          # please read it first; it's short (q to quit)
       <td style="white-space:nowrap">{{ c.name }}{% if not c.default_on %} <span class="quiet small">(off by default)</span>{% endif %}</td>
       <td style="white-space:nowrap">{% if c.warn is not none %}{{ '<' if c.lower_is_worse else '≥' }} {{ c.warn }} {{ c.unit }}{% endif %}</td>
       <td style="white-space:nowrap">{% if c.error is not none %}{{ '<' if c.lower_is_worse else '≥' }} {{ c.error }} {{ c.unit }}{% endif %}</td>
-      <td class="small">{{ c.help }}</td>
+      <td class="small">{{ check_help[m.id][c.id] }}</td>
     </tr>{% endfor %}
   </table></div>
   {% if user.is_admin %}<p><a href="/modules/{{ m.id }}">Open {{ m.name }}</a></p>{% endif %}

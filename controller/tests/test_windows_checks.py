@@ -7,7 +7,7 @@ import pytest
 
 from homewatch import todo
 from homewatch.modules import ERROR, OK, WARNING, Thresholds
-from homewatch.modules.windows.checks import CHECKS, evaluate
+from homewatch.modules.windows.checks import CHECKS, LIMITS, evaluate
 from homewatch.modules.windows.parse import carry, reading
 from homewatch.modules.windows.plugin import WindowsModule
 from homewatch.runtime import Runtime
@@ -32,9 +32,9 @@ def pc(name="desk", at=NOW, state="on", **over):
     return {"name": name, "state": state, "error": "", "facts": f, "read_ts": at, "since": at, "down": {}}
 
 
-def run(*pcs, now=NOW, **limits):
-    th = {d.id: Thresholds(d.warn, d.error) for d in CHECKS} | limits
-    return {r.key.split(".")[1]: r for r in evaluate(list(pcs), th, now)}
+def run(*pcs, now=NOW, limits=LIMITS, **th):
+    th = {d.id: Thresholds(d.warn, d.error) for d in CHECKS} | th
+    return {r.key.split(".")[1]: r for r in evaluate(list(pcs), th, now, limits)}
 
 
 def security_update(age_days, at=NOW, **kw):

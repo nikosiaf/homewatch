@@ -217,6 +217,10 @@ class Module:
         Called once per new reading (see reading_ts); [] when the module keeps nothing."""
         return []
 
+    def live(self, text: str, settings: dict) -> str:
+        """A check's help or built-in "What to do" text, with the limits of these settings filled in."""
+        return text
+
     def load(self, rt) -> dict:
         raise NotImplementedError
 

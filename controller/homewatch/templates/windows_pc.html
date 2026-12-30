@@ -20,6 +20,13 @@
       <textarea id="w-services" name="services" rows="3" spellcheck="false" style="width:100%;max-width:none;font-family:var(--mono, monospace)">{{ pc.services }}</textarea>
       <p class="quiet small" style="margin:4px 0 0">Optional, one per line: a service's name, or the start of the name the Services console shows. For example HASS.Agent, for
         its satellite service. Programs that run in your own session (with an icon by the clock) are not services.</p></div>
+    <fieldset class="reading"><legend>Don't check on this PC</legend>
+      <p class="quiet small" style="margin-top:0">What you tick is left out of this PC's Security check and an open problem about it closes. The PC's card still shows it, marked "not checked".</p>
+      <div class="choice-grid">{% for k, label in dont_check.items() %}<label class="check"><input type="checkbox" name="skip.{{ k }}"{{ ' checked' if k in pc.skip }}> {{ label }}{% if k == 'defender' %} <span class="quiet small">another antivirus</span>{% endif %}</label>{% endfor %}</div>
+    </fieldset>
+    <div style="margin-top:12px"><label for="w-temp">Disk temperature, WARNING at (°C)</label>
+      <input id="w-temp" type="number" class="num" name="temp_warn" value="{{ pc.temp_warn }}" min="30" max="100" step="1" placeholder="{{ temp_warn }}">
+      <p class="quiet small" style="margin:4px 0 0">Only for this PC, for example a laptop that runs warm. Empty: the module's limit, {{ temp_warn }} °C.</p></div>
     <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if pc.enabled }}> Watch this PC</label>
   </div>
 

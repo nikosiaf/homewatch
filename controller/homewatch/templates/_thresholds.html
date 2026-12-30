@@ -10,7 +10,7 @@
     {% for d in module.checks if d.id not in (hidden_checks or ()) %}{% set key = module.id ~ '.' ~ d.id %}{% set t = th_rows[d.id] %}{% set c = th_current.get(key) %}{% set w4 = [t.warn | num, t.error | num, d.warn | num, d.error | num] | map('length') | max > 3 %}
     <tr>
       <td><input type="checkbox" name="{{ key }}.enabled" {{ 'checked' if t.enabled }} aria-label="enable {{ d.name }}"></td>
-      <td><b>{{ d.name }}</b><div class="quiet small">{{ d.help }}</div>
+      <td><b>{{ d.name }}</b><div class="quiet small">{{ check_help[d.id] }}</div>
         {% if runbooks is defined %}<details class="small"><summary>What to do{{ ': ' ~ (runbooks[key] | truncate(40)) if runbooks[key] }}</summary>
           <textarea name="{{ key }}.runbook" rows="3" maxlength="500" aria-label="What to do when {{ d.name }} goes wrong"
             placeholder="A line or two for the message: what to look at first">{{ runbooks[key] }}</textarea></details>{% endif %}

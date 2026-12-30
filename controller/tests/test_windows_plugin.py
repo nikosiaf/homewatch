@@ -247,7 +247,7 @@ def test_online_time_comes_from_the_history_store(rt, pc, monkeypatch):
 
     monkeypatch.setattr(rt.metrics, "query", query)
     run(rt)
-    info = dict((k, v) for part in rt.win.page_ctx(rt)["pcs"][0]["info"] for k, v, _ in part[1])
+    info = dict((k, v) for part in rt.win.page_ctx(rt)["pcs"][0]["info"] for k, v, *_ in part[1])
     assert info["On in the last 7 / 30 days"] == "12.5 h / 40 h"
     assert all(f'site="{rt.cfg.site}"' in q for q in asked)
 

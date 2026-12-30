@@ -35,16 +35,18 @@ DEFAULTS = {
     "windows.api": "The PC answers but homeWatch can't read it: on the PC, look whether the service windows_exporter runs. If "
                    "the PC was reinstalled, run the commands from its Edit page again.",
     "windows.each": "Press Test on the PC's Edit page: it shows which part fails and what to do about it.",
-    "windows.updates": "On the PC: Settings → Windows Update, install what is waiting and restart it.",
-    "windows.hardware": "A failing or worn disk: make a backup now and replace it. Nearly full: Settings → System → Storage. "
-                        "Hardware errors or unexpected shutdowns: Event Viewer → System (WHEA-Logger, Kernel-Power); check "
-                        "power, cooling and memory.",
+    "windows.updates": "On the PC: Settings → Windows Update, install what is waiting and restart it. A security "
+                       "update counts after {update}; that limit is on the module's page.",
+    "windows.hardware": "A failing or worn disk ({wear_warn} %): back up now and replace it. {temp_warn} °C or more: check its "
+                        "cooling. Nearly full: Settings → System → Storage. Hardware errors, unexpected shutdowns: Event "
+                        "Viewer → System (WHEA-Logger, Kernel-Power); check power, cooling and memory.",
     "windows.security": "Open Windows Security on the PC. After a threat, look at Protection history. Many failed logins: Event "
-                        "Viewer → Security, event 4625 names the account and where they came from.",
+                        "Viewer → Security, event 4625 names the account and source. Meant to be so on this PC: tick it "
+                        "under Don't check on its Edit page.",
     "windows.support": "Settings → Windows Update offers the next Windows 11 release. Without it the PC gets no more security updates.",
     "windows.stability": "Reliability Monitor (perfmon /rel) shows what crashed and what was installed just before. A device "
                          "with an error code: Device Manager, update or reinstall its driver.",
-    "windows.services": "Start the service on the PC (services.msc) and set it to start automatically. If it is not found, correct its "
+    "windows.services": "It is stopped for over {service}: start it on the PC (services.msc) and set it to start automatically. If it is not found, correct its "
                         "name on the PC's Edit page.",
     "windows.seen": "Switch the PC on and let it update. If it was on: its address changed, windows_exporter stopped (press "
                     "Test on its Edit page), or its firewall doesn't let homeWatch in. If it is gone for good, remove it on "
@@ -54,15 +56,24 @@ DEFAULTS = {
 }
 
 
+def builtin(db, key: str) -> str:
+    """The built-in text, with the module's limits as they are now."""
+    from .modules.registry import MODULES
+
+    mid = key.split(".", 1)[0]
+    text = DEFAULTS.get(key, "")
+    return MODULES[mid].live(text, db.get(f"module.{mid}") or {}) if text and mid in MODULES else text
+
+
 def get(db, site: str, key: str) -> str:
     row = db.one("SELECT runbook FROM checks WHERE site=? AND check_key=?", (site, key))
     if row and row["runbook"] is not None:
         return row["runbook"]
-    return DEFAULTS.get(key, "")
+    return builtin(db, key)
 
 
 def all_for(db, site: str) -> dict[str, str]:
-    out = dict(DEFAULTS)
+    out = {k: builtin(db, k) for k in DEFAULTS}
     for r in db.all("SELECT check_key, runbook FROM checks WHERE site=? AND runbook IS NOT NULL", (site,)):
         out[r["check_key"]] = r["runbook"]
     return {k: v for k, v in out.items() if v}

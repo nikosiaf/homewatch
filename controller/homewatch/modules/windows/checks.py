@@ -13,12 +13,17 @@ from .. import ERROR, OK, WARNING, CheckDef, CheckResult, Thresholds, level
 from . import servicing
 
 DAY = 86400
-UPDATE_DAYS = 7  # a security update waiting longer than this is something to do
-INSTALL_DAYS = 30  # nothing installed for longer than this too
-SIGNATURE_DAYS = 3
-WEAR_WARN, WEAR_ERROR, TEMP_WARN = 80, 95, 60  # % worn, °C
-LOGINS = 10  # failed logins within 15 minutes
-SERVICE_S = 300  # a service may be stopped this long (restarting, updating)
+LIMITS = {  # the defaults; the admin changes them in the module's settings (the plugin's fields)
+    "update_days": 7,  # a security update waiting longer than this is something to do
+    "install_days": 30,  # nothing installed for longer than this too
+    "signature_days": 3,
+    "wear_warn": 80, "wear_error": 95, "temp_warn": 60,  # % worn, °C
+    "logins": 10,  # failed logins within 15 minutes
+    "service_s": 300,  # a service may be stopped this long (restarting, updating)
+}
+# what the admin may leave out of the Security check, per PC
+SKIP = {"bitlocker": "BitLocker (system drive)", "secure_boot": "Secure Boot", "tpm": "TPM", "uac": "UAC", "smb1": "SMBv1",
+        "activation": "Windows activation", "logins": "Failed logins", "defender": "Defender", "firewall": "Firewall profiles"}
 TASK_LATE = 3600  # homeWatch's task writes every 15 minutes
 TASK_START = 1800  # ... but not yet right after a start
 COLLECTORS = ("cpu", "cpu_info", "diskdrive", "dmi", "license", "logical_disk", "memory", "os", "service", "system",
@@ -28,6 +33,7 @@ NO_BITLOCKER = {"off", "suspended", "decrypting", "waiting_for_activation"}
 SWITCHED_OFF = "22"  # Device Manager's code for a device the user disabled
 _BUILD_IN_TITLE = re.compile(r"\(\d{5}\.\d+\)")  # "... (KB5000001) (26200.1234)": the monthly update, in any language
 
+# {names} in the help texts are filled in with the live limits: see fill
 CHECKS = [
     CheckDef("api", "PCs readable", "api", help="ERROR when no PC can be read although it is on. A PC that is switched "
                                                 "off is not a problem: homeWatch keeps its last reading."),
@@ -35,25 +41,26 @@ CHECKS = [
              help="ERROR when a PC that is on can't be read (password, certificate). WARNING when one of its exporter's "
                   "collectors fails, or homeWatch's task on it hasn't written anything for an hour."),
     CheckDef("updates", "Updates", "api", unit="days", warn=14, editable=("warn",), todo=True,
-             help=f"A security or critical update waiting over {UPDATE_DAYS} days, a reboot needed, or nothing installed "
-                  f"for {INSTALL_DAYS} days (not in the 3 days after a Patch Tuesday). Listed under To do; WARNING once it "
+             help="A security or critical update waiting over {update}, a reboot needed, or nothing installed "
+                  "for {install} (not in the 3 days after a Patch Tuesday). Listed under To do; WARNING once it "
                   "has waited this many days."),
     CheckDef("hardware", "Hardware", "api", unit="%", warn=85, error=95, editable=("warn", "error"),
              help="The limits are for the fullest drive. ERROR also when a disk reports it is failing or is "
-                  f"{WEAR_ERROR} % worn; WARNING at {WEAR_WARN} % wear, {TEMP_WARN} °C, or hardware errors or an "
+                  "{wear_error} % worn; WARNING at {wear_warn} % wear, {temp_warn} °C, or hardware errors or an "
                   "unexpected shutdown in the last 24 hours."),
     CheckDef("security", "Security", "api",
              help="ERROR when Defender's real-time protection is off or it found a threat in the last 24 hours. WARNING: "
-                  f"antivirus signatures over {SIGNATURE_DAYS} days old, a firewall profile, BitLocker (system drive), "
+                  "antivirus signatures over {signature} old, a firewall profile, BitLocker (system drive), "
                   "Secure Boot, the TPM or UAC off, SMBv1 on, Windows not activated, or "
-                  f"{LOGINS} failed logins in 15 minutes."),
+                  "{logins} failed logins in 15 minutes. What you ticked under Don't check on a PC's Edit page is left "
+                  "out for that PC."),
     CheckDef("support", "Windows release supported", "api", unit="days", warn=60, editable=("warn",),
              help="Days until Microsoft stops updating the PC's Windows 11 release. ERROR after that day."),
     CheckDef("stability", "Stability", "api", unit="crashes", warn=3, editable=("warn",),
              help="ERROR after a blue screen in the last 24 hours. WARNING when the same app crashed this many times in "
                   "24 hours, or a device or driver reports an error (not one you disabled yourself)."),
     CheckDef("services", "Services running", "api",
-             help="WARNING when a service on the PC's \"must be running\" list is stopped over 5 minutes while the PC is on."),
+             help="WARNING when a service on the PC's \"must be running\" list is stopped over {service} while the PC is on."),
     CheckDef("seen", "PCs seen", "api", unit="days", warn=14, editable=("warn",),
              help="WARNING when a PC wasn't on for this many days: its updates and antivirus are out of date."),
 ]
@@ -71,6 +78,20 @@ def count(n: float, one: str, many: str = "") -> str:
     return f"{n:.0f} {one if n == 1 else many or one + 's'}"
 
 
+def limits(settings: dict) -> dict[str, int]:
+    return {k: settings.get(k, v) for k, v in LIMITS.items()}
+
+
+def duration(seconds: int) -> str:
+    return count(seconds, "second") if seconds % 60 else count(seconds // 60, "minute")
+
+
+def fill(text: str, lim: dict[str, int]) -> str:
+    """A help text with the limits as they are now."""
+    days = {k: count(lim[f"{k}_days"], "day") for k in ("update", "install", "signature")}
+    return text.format(**lim, **days, service=duration(lim["service_s"]))
+
+
 def is_security(u: dict) -> bool:
     """A security or critical update. Windows names the category in its own language, so the severity (never
     translated) and the build number in the monthly update's title count too."""
@@ -82,8 +103,10 @@ def volumes_full(facts: dict) -> list[tuple[str, float]]:
     return [(v["volume"], 100 * (1 - v["free"] / v["size"])) for v in facts["volumes"]]
 
 
-def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[CheckResult]:
-    """pcs: the watched ones, each {"name", "state": on|off|error, "error", "facts", "read_ts", "since", "down"}."""
+def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float, lim: dict[str, int] = LIMITS) -> list[CheckResult]:
+    """pcs: the watched ones, each {"name", "state": on|off|error, "error", "facts", "read_ts", "since", "down"}, and
+    maybe "skip" (keys of SKIP) and "temp_warn" (its own limit). The security result's extra holds what is "left"
+    and what was wrong but "skipped", both {(PC, item)}."""
     read = [p for p in pcs if p["facts"]]
     blank = bool(pcs) and not read
     out = []
@@ -137,11 +160,11 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         at, found = p["read_ts"], []
         u = f["updates"] or {"pending": [], "installed": None}
         ages = [at - x["published"] for x in u["pending"] if x["published"] and is_security(x)]
-        late = [a for a in ages if a > UPDATE_DAYS * DAY]
+        late = [a for a in ages if a > lim["update_days"] * DAY]
         if late:
             found.append((WARNING, f"{count(len(late), 'security update')} waiting {max(late) / DAY:.0f} days"))
         found += reboot(f, p)
-        if u["installed"] and at - u["installed"] > INSTALL_DAYS * DAY:
+        if u["installed"] and at - u["installed"] > lim["install_days"] * DAY:
             found.append((WARNING, f"nothing installed for {(at - u['installed']) / DAY:.0f} days"))
         return found
 
@@ -168,9 +191,9 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         t = f["task"] or {}
         for d in t.get("disks", []):
             name = d["model"] or f"disk {d['disk']}"
-            if (d["wear"] or 0) >= WEAR_WARN:
-                found.append((ERROR if d["wear"] >= WEAR_ERROR else WARNING, f"{name}: {d['wear']:.0f} % worn"))
-            if (d["temp"] or 0) >= TEMP_WARN:
+            if (d["wear"] or 0) >= lim["wear_warn"]:
+                found.append((ERROR if d["wear"] >= lim["wear_error"] else WARNING, f"{name}: {d['wear']:.0f} % worn"))
+            if (d["temp"] or 0) >= (p.get("temp_warn") or lim["temp_warn"]):
                 found.append((WARNING, f"{name}: {d['temp']:.0f} °C"))
         if n := last_day(p, "whea", t.get("whea")):
             found.append((WARNING, f"{count(n, 'hardware error')} in 24 h"))
@@ -183,35 +206,46 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
         round(full[0], 1) if full else None, unknown=blank)
 
     # ---- security
+    wrong: dict[str, set[tuple[str, str]]] = {"left": set(), "skipped": set()}
+
     def security(f, p):
+        """What is wrong, without the items left out for this PC."""
+        found, skip = security_items(f, p), p.get("skip", ())
+        for _, _, item in found:
+            wrong["skipped" if item in skip else "left"].add((p.get("addr", p["name"]), item))
+        return [(lv, text) for lv, text, item in found if item not in skip]
+
+    def security_items(f, p) -> list[tuple[int, str, str]]:
+        """(level, text, which of SKIP it belongs to)"""
         found, t = [], f["task"] or {}
         if t.get("realtime") == 0:
             mode = f" (Defender: {t['mode']})" if t.get("mode") not in ("", "Normal", None) else ""
-            found.append((ERROR, f"real-time protection is off{mode}"))
+            found.append((ERROR, f"real-time protection is off{mode}", "defender"))
         if n := t.get("threats_active") or last_day(p, "threats_new", t.get("threats_new")):
-            found.append((ERROR, f"{count(n, 'threat')} found"))
-        if t.get("signatures") and (age := p["read_ts"] - t["signatures"]) > SIGNATURE_DAYS * DAY:
-            found.append((WARNING, f"antivirus signatures {age / DAY:.0f} days old"))
+            found.append((ERROR, f"{count(n, 'threat')} found", "defender"))
+        if t.get("signatures") and (age := p["read_ts"] - t["signatures"]) > lim["signature_days"] * DAY:
+            found.append((WARNING, f"antivirus signatures {age / DAY:.0f} days old", "defender"))
         if off := [k for k, v in t.get("firewall", {}).items() if v == 0]:
-            found.append((WARNING, f"firewall off ({', '.join(off)})"))
+            found.append((WARNING, f"firewall off ({', '.join(off)})", "firewall"))
         if any(v["volume"] == "C:" and v["bitlocker"] in NO_BITLOCKER for v in f["volumes"]):
-            found.append((WARNING, "BitLocker off on C:"))
+            found.append((WARNING, "BitLocker off on C:", "bitlocker"))
         if f["license"] not in ("", "genuine"):
-            found.append((WARNING, "Windows not activated"))
+            found.append((WARNING, "Windows not activated", "activation"))
         for key, bad, text in (("secure_boot", 0, "Secure Boot off"), ("smb1", 1, "SMBv1 on"), ("uac", 0, "UAC off")):
             if t.get(key) == bad:
-                found.append((WARNING, text))
+                found.append((WARNING, text, key))
         if t.get("tpm_present") == 0:
-            found.append((WARNING, "no TPM"))
+            found.append((WARNING, "no TPM", "tpm"))
         elif t.get("tpm_ready") == 0:
-            found.append((WARNING, "TPM not ready"))
-        if (n := last_day(p, "logins", t.get("logins"))) >= LOGINS:
-            found.append((WARNING, f"{count(n, 'failed login')} in 15 min"))
+            found.append((WARNING, "TPM not ready", "tpm"))
+        if (n := last_day(p, "logins", t.get("logins"))) >= lim["logins"]:
+            found.append((WARNING, f"{count(n, 'failed login')} in 15 min", "logins"))
         return found
 
-    blind = [p["name"] for p in pcs if not p["facts"] or p["facts"]["task"] is None or p["facts"]["task"]["realtime"] is None]
+    blind = [p["name"] for p in pcs if "defender" not in p.get("skip", ())
+             and (not p["facts"] or p["facts"]["task"] is None or p["facts"]["task"]["realtime"] is None)]
     add("security", each(security), "no problems found" + (f"; Defender not read: {', '.join(blind)}" if blind else ""),
-        unknown=blank)
+        unknown=blank, **wrong)
 
     # ---- the Windows release, by today's date
     left = []  # (days left, text)
@@ -246,11 +280,11 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float) -> list[Che
     # ---- services, only while the PC is on
     def services(f, p):
         return [(WARNING, f"{s} {f['services'][s] or 'not found'}") for s, since in p["down"].items()
-                if p["state"] == "on" and s in f["services"] and p["read_ts"] - since >= SERVICE_S]
+                if p["state"] == "on" and s in f["services"] and p["read_ts"] - since >= lim["service_s"]]
 
     n = sum(len(p["facts"]["services"]) for p in on)
     just = [f"{p['name']} {x}" for p in on for x in p["down"] if x in p["facts"]["services"]]
-    add("services", each(services), f"not running, for less than {SERVICE_S // 60} minutes: {', '.join(just)}" if just else
+    add("services", each(services), f"not running, for less than {duration(lim['service_s'])}: {', '.join(just)}" if just else
         f"{count(n, 'service')} running" if n else "no services to watch on a PC that is on")
 
     # ---- not seen
