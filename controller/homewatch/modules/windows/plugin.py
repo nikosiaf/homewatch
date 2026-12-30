@@ -20,7 +20,7 @@ from .. import OK, DevEvent
 from ..apibase import ApiError, ApiModule, Field, why
 from ..pinning import CHANGED, fetch_certificate, fingerprint, pinned_context
 from . import commands, servicing
-from .checks import CHECKS, COLLECTORS, LIMITS, SKIP, count, evaluate, fill, limits
+from .checks import CHECKS, COLLECTORS, LIMITS, SKIP, TASK_LATE, count, evaluate, fill, limits
 from .parse import carry, reading
 
 PORT = 9182
@@ -43,6 +43,10 @@ class Off(Exception):
     """The PC doesn't answer at all."""
 
 
+class Frozen(Off):
+    """It accepts the connection and then says nothing: asleep with its network side still up, or the exporter hangs."""
+
+
 class NoExporter(ApiError):
     """Nothing answers on the exporter's port: a look on the PC itself tells why."""
 
@@ -60,6 +64,15 @@ async def reach(host: str, port: int) -> None:
             raise Off from None
         raise ApiError(f"can't connect ({why(e)})") from None
     w.close()
+
+
+def absent(e: BaseException | None) -> bool:
+    """Whether a failed connection means "nothing is there now"; httpx wraps the system's error several times."""
+    while e:
+        if getattr(e, "errno", None) in _ABSENT:
+            return True
+        e = e.__cause__ or e.__context__
+    return False
 
 
 def address(pc: dict) -> str:
@@ -235,20 +248,24 @@ class WindowsModule(ApiModule):
     async def pin_settings(self, rt, settings):
         """Certificates are pinned when a PC is saved. One without a pin (after an import) is fetched here, all at
         once: PCs that are off would otherwise hold up the reading one after another."""
-        pins = self.pins(rt)
+        pins, frozen = self.pins(rt), set()
 
         async def first(p):
             try:
                 return address(p), await fetch_certificate(p["host"], p["port"], CONNECT_S)
+            except TimeoutError:
+                frozen.add(address(p))
             except (OSError, ValueError):
-                return address(p), None
+                pass
+            return address(p), None
 
         missing = [p for p in settings.get("pcs", []) if p["enabled"] and address(p) not in pins]
         for addr, pem in await asyncio.gather(*(first(p) for p in missing)):
             if pem:
                 self._pin(rt, addr, pem)
         pins = self.pins(rt)
-        return settings | {"_tls": {a: pinned_context(pins[a]["cert"]) for a in self.tls_hosts(settings) if a in pins}}
+        return settings | {"_tls": {a: pinned_context(pins[a]["cert"]) for a in self.tls_hosts(settings) if a in pins},
+                           "_frozen": frozen}
 
     def _pin(self, rt, addr: str, pem: str) -> None:
         rt.db.set(self._pins_key(), self.pins(rt) | {addr: {"cert": pem}})
@@ -266,7 +283,11 @@ class WindowsModule(ApiModule):
                                          auth=(pc["username"], password)) as http:
                 r = await http.get(f"https://{address(pc)}/metrics",
                                    headers={"X-Prometheus-Scrape-Timeout-Seconds": str(READ_S - 5)})
+        except httpx.TimeoutException:  # a slow collector is no timeout: the exporter answers before READ_S
+            raise Frozen from None
         except httpx.HTTPError as e:
+            if absent(e):
+                raise Off from None
             raise ApiError(why(e)) from None
         if r.status_code == 401:
             raise ApiError("user name or password rejected")
@@ -285,6 +306,8 @@ class WindowsModule(ApiModule):
                 await reach(pc["host"], pc["port"])
                 if not passwords.get(addr):
                     raise ApiError("no password saved for this address; edit the PC and enter it")
+                if addr in s["_frozen"]:
+                    raise Frozen
                 if addr not in s["_tls"]:
                     raise ApiError("it shows no HTTPS certificate; run the install command from its page again")
                 return "on", "", await self._read(pc, passwords[addr], s["_tls"][addr])
@@ -326,7 +349,7 @@ class WindowsModule(ApiModule):
         return k
 
     async def readings(self, rt, settings, now):
-        self._recall(rt)
+        self._recall(rt, now)
         before = self.snap_ts
         out = await super().readings(rt, settings, now)
         if self.snap and self.snap_ts != before:
@@ -334,13 +357,15 @@ class WindowsModule(ApiModule):
             self.online = await online_hours(rt, max(self.every_s(settings), timing(rt.db)["interval"]))
         return out
 
-    def _recall(self, rt) -> None:
-        """The last readings from before homeWatch restarted."""
+    def _recall(self, rt, now: float) -> None:
+        """The last readings from before homeWatch restarted. After a longer stop a PC may have slept meanwhile, so it
+        counts as away until it answers."""
         if self.recalled:
             return
         self.recalled = True
         row = rt.db.one("SELECT state FROM device_state WHERE site=? AND module=?", (rt.cfg.site, self.id))
-        self.kept = (json.loads(row["state"]).get("pcs") or {} if row else {}) | self.kept
+        kept = json.loads(row["state"]).get("pcs") or {} if row else {}
+        self.kept = {a: k | {"back": None} if now - (k["read_ts"] or now) > TASK_LATE else k for a, k in kept.items()} | self.kept
 
     def check(self, s, th, snap, now):
         mine = {address(p): {k: p[k] for k in ("skip", "temp_warn") if k in p} for p in s.get("pcs", [])}
@@ -420,16 +445,21 @@ class WindowsModule(ApiModule):
         """Read a PC once, storing nothing: (the reading, its certificate)."""
         try:
             await reach(pc["host"], pc["port"])
+            pem = self.pins(rt).get(address(pc), {}).get("cert")
+            if not pem:
+                try:
+                    pem = await fetch_certificate(pc["host"], pc["port"], CONNECT_S)
+                except TimeoutError:
+                    raise Frozen from None
+                except (OSError, ValueError):
+                    raise ApiError("it shows no HTTPS certificate; run the install command below on the PC") from None
+            return await self._read(pc, password, pinned_context(pem)), pem
+        except Frozen:
+            raise NoExporter("the PC accepts connections but windows_exporter doesn't answer: the PC is asleep, or the "
+                             "service hangs") from None
         except Off:
             raise NoExporter("the PC doesn't answer: it is off or has another address, windows_exporter may have stopped, "
                              "or the PC's firewall doesn't let homeWatch in") from None
-        pem = self.pins(rt).get(address(pc), {}).get("cert")
-        if not pem:
-            try:
-                pem = await fetch_certificate(pc["host"], pc["port"], CONNECT_S)
-            except (OSError, ValueError):
-                raise ApiError("it shows no HTTPS certificate; run the install command below on the PC") from None
-        return await self._read(pc, password, pinned_context(pem)), pem
 
     async def test_pc(self, rt, form: dict) -> dict:
         """For the Test button: what the PC lets homeWatch read. Nothing is stored."""
@@ -485,7 +515,7 @@ class WindowsModule(ApiModule):
         s["hw_url"] = commands.check_url(str(form.get("hw_url", ""))) or s.get("hw_url", "")
         s.pop("_configured", None)
         passwords, pins = self._passwords(rt) | {addr: password}, self.pins(rt)
-        self._recall(rt)
+        self._recall(rt, time.time())
         if old and old_addr != addr:  # moved: its login and certificate belong to the old address
             passwords.pop(old_addr, None)
             pins.pop(old_addr, None)
@@ -534,7 +564,7 @@ class WindowsModule(ApiModule):
         return pc and base | pc | {"addr": addr, "services": "\n".join(pc["services"]), "password": ""}
 
     def page_ctx(self, rt):
-        self._recall(rt)
+        self._recall(rt, time.time())
         state = {p["addr"]: p for p in self.snap["pcs"]} if self.snap else {}
         rows = []
         for pc in self.load(rt).get("pcs", []):

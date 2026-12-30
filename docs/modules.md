@@ -368,8 +368,9 @@ console shows (for example HASS.Agent). Programs in your own session, with an ic
 **A PC that is off is not a problem.** homeWatch keeps its last reading, also over its own restart, and shows it
 in the checks ("off now"), on the PC's card and in grey on the Map. A PC that doesn't answer at all counts as
 off, so a stopped exporter, a blocked port or a changed address looks the same: "PCs seen" reports it after
-14 days. What happened in "the last 24 hours" counts for 24 hours after homeWatch's task wrote it. A part that
-can't be read this time keeps its last value.
+14 days. A PC that accepts the connection but then doesn't answer counts as off too, because a sleeping laptop can do
+that, so an exporter that hangs on a PC that is on also shows up only after those 14 days. What happened in "the last
+24 hours" counts for 24 hours after homeWatch's task wrote it. A part that can't be read this time keeps its last value.
 
 **Don't check on this PC**, on the PC's Edit page, leaves single items out of its Security check: BitLocker (system
 drive), Secure Boot, the TPM, UAC, SMBv1, Windows activation, failed logins, Defender (its real-time protection,

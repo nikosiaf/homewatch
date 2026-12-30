@@ -76,6 +76,13 @@ def test_a_missing_or_old_task_is_named_but_not_right_after_a_start():
     assert run(old)["each"].status == OK
 
 
+def test_an_old_task_is_no_problem_within_an_hour_of_being_away():
+    old = pc(task={"ts": NOW - 9 * 3600})
+    for back, status in ((NOW, OK), (NOW - 3599, OK), (NOW - 3600, WARNING), (None, WARNING)):
+        assert run(old | {"back": back})["each"].status == status
+    assert run(pc(collectors={"update": False}) | {"back": NOW - 1800})["each"].status == WARNING  # only the task waits longer
+
+
 def test_nothing_read_yet_is_unknown_not_fine():
     p = pc() | {"facts": None, "read_ts": None, "state": "off"}
     res = run(p)
