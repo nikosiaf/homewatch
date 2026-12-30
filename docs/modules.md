@@ -371,6 +371,29 @@ off, so a stopped exporter, a blocked port or a changed address looks the same: 
 14 days. What happened in "the last 24 hours" counts for 24 hours after homeWatch's task wrote it. A part that
 can't be read this time keeps its last value.
 
+**Don't check on this PC**, on the PC's Edit page, leaves single items out of its Security check: BitLocker (system
+drive), Secure Boot, the TPM, UAC, SMBv1, Windows activation, failed logins, Defender (its real-time protection,
+signatures and threats) and the firewall profiles. Everything else about the PC, and the same item on your other PCs, is
+still checked. The PC's card goes on showing it, marked "not checked". If that was all an open problem was about, it closes at
+the next run with the cause "excluded by user", also while the PC is off. If other things are still wrong, the problem stays
+open for those, at their level from the next run. Untick it and the problem comes back.
+
+**Limits**, a box on the module's page, holds these numbers for all PCs:
+
+| Limit | Default | Allowed |
+|---|---|---|
+| Security update waiting | 7 days | 1 to 365 |
+| Nothing installed for | 30 days | 1 to 365 |
+| Antivirus signatures old | 3 days | 1 to 90 |
+| Disk wear, WARNING / ERROR | 80 % / 95 % | 1 to 100, WARNING below ERROR |
+| Disk temperature | 60 °C | 30 to 100 |
+| Failed logins in 15 min | 10 | 1 to 1000 |
+| Service stopped | 300 seconds | 60 to 86400 |
+
+A PC that runs warm, such as a laptop, can have a disk temperature of its own on its Edit page. The other limits are under
+**Checks and limits**. Both kinds, and what isn't checked on a PC, are part of the configuration versions and exports. The table
+and notes below give the defaults; the help on the module's page and the "What to do" texts show your own limits.
+
 The page has a card per PC: model, serial number, BIOS, processor, memory, Windows release and the day its
 updates end, disks with their wear and temperature, security settings and how long it was on in the last 7 and
 30 days. The serial number and UUID stay on that card: they aren't in configuration exports, the API, Grafana or
@@ -394,8 +417,8 @@ Home Assistant. A Windows build or BIOS change is an entry in History, not a pro
 - **Stability** leaves out devices you disabled yourself (Device Manager code 22).
 - **Release supported** uses Microsoft's dates for the PC's edition. A release homeWatch doesn't know yet is shown
   as "release unknown", without a warning.
-- **Another antivirus** switches Defender's real-time protection off, which is reported. Switch the Security check
-  off if that is what you want.
+- **Another antivirus** switches Defender's real-time protection off, which is reported. Tick Defender under
+  **Don't check on this PC** if that is what you want.
 - **Failed logins** are counted only if Windows records them (audit policy "Logon: Failure").
 - A disk or virtual machine that doesn't report wear or temperature shows "–", without a warning.
 

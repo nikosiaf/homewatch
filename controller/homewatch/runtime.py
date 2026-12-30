@@ -14,7 +14,7 @@ from datetime import datetime
 
 import httpx
 
-from . import __version__, gaps, grafana, markers, newdevices, report, todo, topology, versions
+from . import __version__, causes, gaps, grafana, markers, newdevices, report, todo, topology, versions
 from .auth import audit, scrub_audit
 from .config import Config
 from .db import DB
@@ -193,7 +193,8 @@ class Runtime:
                                  "level": LEVEL_WORD.get(r["worst"], "")},
                     {"duration_seconds": r["resolved"] - r["started"]}, r["resolved"])
                for r in self.db.all("SELECT * FROM issues WHERE site=? AND resolved>? AND resolved<=? "
-                                    "AND resolved_detail!='check switched off'", (self.cfg.site, last, now))]
+                                    "AND resolved_detail!='check switched off' AND resolved_detail NOT LIKE ?",
+                                    (self.cfg.site, last, now, f"{causes.EXCLUDED}%"))]
         return out
 
     def quick_confirm(self, now: float) -> None:

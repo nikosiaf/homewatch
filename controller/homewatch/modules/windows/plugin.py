@@ -14,12 +14,13 @@ from urllib.parse import urlsplit
 import httpx
 
 from ...auth import audit
+from ...causes import EXCLUDED
 from ...metrics import lines
-from .. import DevEvent
-from ..apibase import ApiError, ApiModule, why
+from .. import OK, DevEvent
+from ..apibase import ApiError, ApiModule, Field, why
 from ..pinning import CHANGED, fetch_certificate, fingerprint, pinned_context
 from . import commands, servicing
-from .checks import CHECKS, COLLECTORS, count, evaluate
+from .checks import CHECKS, COLLECTORS, LIMITS, SKIP, count, evaluate, fill, limits
 from .parse import carry, reading
 
 PORT = 9182
@@ -27,6 +28,13 @@ CONNECT_S = 5  # a PC on the home network answers at once, or it is off
 READ_S = 30  # the first reading after a start can take a while
 MAX_PCS = 50
 BOOT_JITTER_S = 10  # the reported start time may move a little without a restart
+# the limits' boxes: setting -> (label, lowest, highest)
+LIMIT_FIELDS = {
+    "update_days": ("Security update waiting (days)", 1, 365), "install_days": ("Nothing installed for (days)", 1, 365),
+    "signature_days": ("Antivirus signatures old (days)", 1, 90), "wear_warn": ("Disk wear, WARNING (%)", 1, 100),
+    "wear_error": ("Disk wear, ERROR (%)", 1, 100), "temp_warn": ("Disk temperature (°C)", 30, 100),
+    "logins": ("Failed logins in 15 min", 1, 1000), "service_s": ("Service stopped (seconds)", 60, 86400),
+}
 # errors that mean "nothing is there now": switched off, asleep, cable out
 _ABSENT = {errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN, errno.ETIMEDOUT}
 
@@ -58,6 +66,23 @@ def address(pc: dict) -> str:
     return f"{pc['host']}:{pc['port']}"
 
 
+def whole(key: str, value) -> tuple[int, str]:
+    """A limit as a whole number in its range: (the number, what is wrong)."""
+    label, low, high = LIMIT_FIELDS[key]
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        n = 0.5
+    if isinstance(value, bool) or not n.is_integer() or not low <= n <= high:
+        return 0, f"{label.split(' (')[0]}: a whole number from {low} to {high}"
+    return int(n), ""
+
+
+def ticked(form: dict) -> list[str]:
+    """The items ticked under "Don't check"."""
+    return [k for k in SKIP if form.get(f"skip.{k}") == "on"]
+
+
 def clean_pc(raw: dict) -> tuple[dict, str]:
     """One PC's settings from the form or an imported file: (what to store, what is wrong)."""
     name = " ".join(str(raw.get("name", "")).split())
@@ -79,12 +104,23 @@ def clean_pc(raw: dict) -> tuple[dict, str]:
     services = list(dict.fromkeys(" ".join(x.split()) for x in services if x.strip()))
     if len(services) > 30 or any(len(x) > 100 or not x.isprintable() for x in services):
         return {}, "Services: at most 30 names of up to 100 characters, one per line"
-    return {"name": name, "host": host, "port": int(port), "username": user, "enabled": raw.get("enabled") is True,
-            "services": services}, ""
+    pc = {"name": name, "host": host, "port": int(port), "username": user, "enabled": raw.get("enabled") is True,
+          "services": services}
+    skip, temp = raw.get("skip", []), raw.get("temp_warn")
+    if not isinstance(skip, list) or any(not isinstance(x, str) or x not in SKIP for x in skip):
+        return {}, "Don't check: a list of " + ", ".join(SKIP)
+    if skip:  # these two are stored only when used
+        pc["skip"] = [k for k in SKIP if k in skip]
+    if temp not in (None, ""):
+        pc["temp_warn"], err = whole("temp_warn", temp)
+        if err:
+            return {}, err
+    return pc, ""
 
 
 def from_form(form: dict) -> tuple[dict, str]:
-    return clean_pc(form | {"enabled": form.get("enabled") == "on", "services": str(form.get("services", "")).splitlines()})
+    return clean_pc(form | {"enabled": form.get("enabled") == "on", "services": str(form.get("services", "")).splitlines(),
+                            "skip": ticked(form), "temp_warn": str(form.get("temp_warn", "")).strip()})
 
 
 def clash(pc: dict, others: list[dict]) -> str:
@@ -138,6 +174,11 @@ class WindowsModule(ApiModule):
     last_reading_box = False  # its own overview and cards
     extra_partial = "_windows_pcs.html"
     read_now_in_settings = True
+    fields = [Field(k, label, str(LIMITS[k]), kind="number", default=LIMITS[k], section="more", width="narrow")
+              for k, (label, _, _) in LIMIT_FIELDS.items()]
+    more_title = "Limits"
+    more_help = ("For every PC. The first two are listed under To do, the rest are a WARNING or ERROR. A PC's Edit page has "
+                 "a disk temperature of its own, and what not to check there.")
 
     def __init__(self):
         super().__init__()
@@ -145,6 +186,7 @@ class WindowsModule(ApiModule):
         self.recalled = False
         self.errors: dict[str, str] = {}  # address -> why its last reading failed
         self.online: dict[str, dict[int, float]] = {}  # PC name -> {7: hours, 30: hours}
+        self.wrong: set[tuple[str, str]] = set()  # (address, item) the Security check found at the last run
 
     # ---- settings
     def tls_hosts(self, settings):
@@ -152,6 +194,19 @@ class WindowsModule(ApiModule):
 
     def transport(self, rt):
         return super().transport(rt) if self.tls_hosts(self.load(rt)) else None
+
+    def validate(self, form, old):
+        out, err = super().validate(form, old)
+        for k in LIMIT_FIELDS if not err else ():
+            out[k], err = whole(k, out[k])
+            if err:
+                return {}, err
+        if not err and out["wear_warn"] >= out["wear_error"]:
+            return {}, "Disk wear: the WARNING level must be below the ERROR level"
+        return out, err
+
+    def live(self, text, settings):
+        return fill(text, limits(settings))
 
     def imported(self, settings):
         out, err = super().imported(settings)
@@ -288,7 +343,18 @@ class WindowsModule(ApiModule):
         self.kept = (json.loads(row["state"]).get("pcs") or {} if row else {}) | self.kept
 
     def check(self, s, th, snap, now):
-        return evaluate(snap["pcs"], th, now)
+        mine = {address(p): {k: p[k] for k in ("skip", "temp_warn") if k in p} for p in s.get("pcs", [])}
+        out = evaluate([p | mine.get(p["addr"], {}) for p in snap["pcs"]], th, now, limits(s))
+        sec = next(r for r in out if r.key == "windows.security")
+        # what the last run still found is wrong as before but now left out, and nothing is new: the admin's choice
+        left, skipped = sec.extra["left"], sec.extra["skipped"]
+        if (left_out := skipped.keys() & self.wrong) and left.keys() <= self.wrong:
+            sec.extra["without"] = max([*left.values(), *(skipped[k] for k in left_out)])
+            if sec.status == OK:
+                names = {p["addr"]: p["name"] for p in snap["pcs"]}
+                sec.extra["closed_by"] = f"{EXCLUDED}: " + ", ".join(f"{names[a]}: {SKIP[item]}" for a, item in sorted(left_out))
+        self.wrong = set(left)
+        return out
 
     def device_events(self, rt, prev):
         """Windows and BIOS updates, for History. prev keeps every PC's last reading."""
@@ -431,6 +497,7 @@ class WindowsModule(ApiModule):
         if pem and addr not in pins:
             self._pin(rt, addr, pem)
         audit(rt.db, user.username, self.id, f"PC {pc['name']} ({addr}) {'changed' if old else 'added'}"
+              + (f", not checked: {', '.join(SKIP[k] for k in pc['skip'])}" if pc.get("skip") else "")
               + (", module switched on" if first else ""))
         self.reread()
         rt.wake.set()
@@ -459,6 +526,7 @@ class WindowsModule(ApiModule):
         s = self.load(rt)
         home = commands.check_url(rt.db.get("home.url") or "")
         base = {"hw_ip": s.get("hw_ip") or commands.check_ip(urlsplit(home).hostname or ""), "hw_url": s.get("hw_url") or home}
+        base |= {"skip": [], "temp_warn": ""}
         if not addr:
             return base | {"addr": "", "name": "", "host": "", "port": PORT, "username": "homewatch", "enabled": True,
                            "services": "", "password": ""}
@@ -478,7 +546,8 @@ class WindowsModule(ApiModule):
                          "state": "paused" if not pc["enabled"] else now.get("state") or ("error" if self.errors.get(addr) else ""),
                          "error": self.errors.get(addr, ""), "windows": windows(f.get("os") or {}),
                          "model": " ".join(x for x in (hw.get("system_vendor"), hw.get("product_name")) if x),
-                         "bios": hw.get("bios_version", ""), "info": card(f, now.get("state") == "on", self.online.get(pc["name"], {})),
+                         "bios": hw.get("bios_version", ""), "info": card(f, now.get("state") == "on", self.online.get(pc["name"], {}),
+                                                              pc.get("skip", [])),
                          "disks": disk_rows(f)})
         return super().page_ctx(rt) | {"pcs": rows, "now_ts": time.time()}
 
@@ -517,8 +586,24 @@ def yes_no(v, yes="on", no="off") -> str:
     return "" if v is None else yes if v else no
 
 
-def card(f: dict, on: bool, online: dict[int, float]) -> list[tuple[str, list[tuple[str, object, str]]]]:
-    """The info card: [(heading, [(label, value, "" | ts | date | since)])]; an empty value is shown as a dash."""
+def number(v) -> str:
+    return "" if v is None else f"{v:.0f}"
+
+
+# the card's rows that show an item of SKIP
+_ITEM_OF = {"Activated": "activation", "Real-time protection": "defender", "Antivirus signatures": "defender",
+            "Active threats": "defender", "Firewall": "firewall", "BitLocker": "bitlocker", "Secure Boot": "secure_boot",
+            "TPM": "tpm", "UAC": "uac", "SMBv1": "smb1", "Failed logins (15 min)": "logins"}
+
+
+def card(f: dict, on: bool, online: dict[int, float], skip: list[str]) -> list[tuple[str, list[tuple[str, object, str, bool]]]]:
+    """The info card: [(heading, [(label, value, "" | ts | date | since, left out of the check)])]; an empty value is
+    shown as a dash."""
+    return [(heading, [(label, v, kind, _ITEM_OF.get(label) in skip) for label, v, kind in rows])
+            for heading, rows in _card(f, on, online)]
+
+
+def _card(f: dict, on: bool, online: dict[int, float]) -> list[tuple[str, list[tuple[str, object, str]]]]:
     if not f:
         return []
     hw, o, cpu, t = f["hw"], f["os"], f["cpu"], f["task"] or {}
@@ -544,10 +629,12 @@ def card(f: dict, on: bool, online: dict[int, float]) -> list[tuple[str, list[tu
                      ("On in the last 7 / 30 days", hours, ""),
                      ("Activated", {"genuine": "yes", "": ""}.get(f["license"], "no"), "")]),
         ("Security", [("Real-time protection", yes_no(t.get("realtime")), ""), ("Antivirus signatures", t.get("signatures"), "ts"),
+                      ("Active threats", number(t.get("threats_active")), ""),
                       ("Firewall", ", ".join(f"{k} {yes_no(v)}" for k, v in fw.items()), ""), ("BitLocker", bitlocker, ""),
                       ("Secure Boot", yes_no(t.get("secure_boot")), ""),
                       ("TPM", "none" if t.get("tpm_present") == 0 else yes_no(t.get("tpm_ready"), "ready", "not ready"), ""),
                       ("UAC", yes_no(t.get("uac")), ""), ("SMBv1", yes_no(t.get("smb1")), ""),
+                      ("Failed logins (15 min)", number(t.get("logins")), ""),
                       ("Remote Desktop", yes_no(t.get("rdp")), ""), ("homeWatch's task ran", t.get("ts"), "ts"),
                       ("It couldn't read", ", ".join(x.replace("_", " ") for x in t.get("failed", [])) or ("nothing" if t else ""), "")]),
     ]

@@ -51,6 +51,7 @@ def _parent_event(db, site: str, evs, nodes: list[str]):
 ISP = "isp"  # the line or the provider's network
 HOME = "home"  # a power cut, or equipment at home
 UNKNOWN = "unknown"  # no rule fits
+EXCLUDED = "excluded by user"  # how the text of an issue begins that the admin closed by leaving its item out
 SIDES = {ISP: "ISP or line", HOME: "Power cut or own equipment", UNKNOWN: "Unknown"}
 _SIDE_OF = ((ISP, re.compile(r"(a line or ISP-side problem|a problem in the ISP's network)$")),
             (HOME, re.compile(r"^(Power cut|The modem restarted at )|(a local cause, your own equipment|went with it"

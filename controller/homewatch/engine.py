@@ -129,7 +129,11 @@ class Engine:
                         db.run("UPDATE issues SET detail=?, nodes=? WHERE site=? AND check_key=? AND resolved IS NULL",
                                (res.detail, json.dumps(res.extra.get("nodes") or []), self.site, res.key))
                     continue
-                if st["pending"] == level:
+                # the admin left out what was wrong: a choice, not a reading, so it needs no confirming
+                chosen = level < status <= res.extra.get("without", -1)
+                if chosen:
+                    count, since = confirm, now
+                elif st["pending"] == level:
                     if res.observed_at is not None and res.observed_at == st["pending_obs"]:
                         continue  # the same reading again confirms nothing
                     count, since = st["pending_count"] + 1, st["pending_since"]
@@ -218,7 +222,10 @@ class Engine:
     def _explain(self, db, inc) -> tuple[str, list]:
         from . import causes
 
-        rows = db.all("SELECT check_key, nodes FROM issues WHERE incident_id=?", (inc["id"],))
+        rows = db.all("SELECT check_key, nodes, resolved_detail FROM issues WHERE incident_id=?", (inc["id"],))
+        if all(r["resolved_detail"].startswith(causes.EXCLUDED) for r in rows):
+            db.run("UPDATE incidents SET cause=? WHERE id=?", (causes.EXCLUDED, inc["id"]))
+            return causes.EXCLUDED, []
         keys = [r["check_key"] for r in rows]
         nodes = sorted({n for r in rows for n in json.loads(r["nodes"] or "[]")})
         cause, evidence = causes.explain(db, self.site, inc["started"], inc["ended"], keys, tz(self.db), nodes)
@@ -231,7 +238,7 @@ class Engine:
         if new == OK:
             if issue is None:
                 return None
-            db.run("UPDATE issues SET resolved=?, resolved_detail=? WHERE id=?", (since, res.detail, issue["id"]))
+            db.run("UPDATE issues SET resolved=?, resolved_detail=? WHERE id=?", (since, res.extra.get("closed_by") or res.detail, issue["id"]))
             if not issue["notified"]:
                 # never announced (it happened inside a silence): nothing to take back
                 db.run("UPDATE issues SET notified=1 WHERE id=?", (issue["id"],))

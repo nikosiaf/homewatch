@@ -17,7 +17,7 @@
   <h2 style="margin-top:0">{{ p.name }} {{ state(p) }} <span class="quiet small">{% if p.state != 'on' %}as last read {% endif %}{{ p.seen | ts }}</span></h2>
   <div class="pc-info">
   {% for heading, rows in p.info %}<fieldset class="reading"><legend>{{ heading }}</legend>
-    <dl>{% for label, v, kind in rows %}<dt>{{ label }}</dt><dd>{{ val(v, kind) }}</dd>{% endfor %}</dl></fieldset>{% endfor %}
+    <dl>{% for label, v, kind, left_out in rows %}<dt>{{ label }}</dt><dd>{{ val(v, kind) }}{% if left_out %} <span class="quiet small">not checked</span>{% endif %}</dd>{% endfor %}</dl></fieldset>{% endfor %}
   </div>
   <fieldset class="reading"><legend>Disks</legend><div class="scroll"><table>
     <tr><th>Disk</th><th>Size</th><th>State</th><th>Wear</th><th>Temperature</th><th>Read errors</th><th>Hours on</th></tr>

@@ -29,7 +29,9 @@ from . import runbooks
 from .engine import DEFAULT_TIMING, thresholds, timing, tz
 from .modules import CATALOG, LEVEL_WORD, OK
 from .modules.registry import MODULES
+from .modules.windows.checks import SKIP as WINDOWS_SKIP
 from .modules.windows.commands import TASK_PATH as WINDOWS_TASK
+from .modules.windows.plugin import ticked as windows_ticked
 from .notify import (COMING_SOON, KINDS, PROVIDERS, Message, channel_private, channel_secret, forget_channel, full_config,
                      private_fields, quiet_error, split_config, store_private)
 from .runtime import Runtime
@@ -249,6 +251,12 @@ def keep_typed(request: Request, page_key: str, form: dict, also_secret=()) -> N
     rt_of(request).drafts[(request.state.user.id, page_key)] = {
         k: v for k, v in form.items() if isinstance(v, str) and k not in NEVER_KEPT and k not in also_secret
         and not k.endswith(".secret")}
+
+
+def _check_help(rt, m) -> dict[str, str]:
+    """check id -> its help text, with the module's limits as they are now."""
+    s = m.load(rt)
+    return {d.id: m.live(d.help, s) for d in m.checks}
 
 
 def typed_over(saved: dict, draft: dict) -> dict:
@@ -869,7 +877,9 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
 
     @app.get("/help")
     async def help_page(request: Request):
-        return page(request, "help.html", request.state.user, modules=list(MODULES.values()))
+        rt = rt_of(request)
+        return page(request, "help.html", request.state.user, modules=list(MODULES.values()),
+                    check_help={m.id: _check_help(rt, m) for m in MODULES.values()})
 
     # -- internet module ------------------------------------------------------------------------
     @app.get("/internet")
@@ -897,7 +907,7 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
             ticks_over(ctx, draft)
         return page(request, template, request.state.user, s=s, csrf=request.state.user.csrf,
                     wizard=_wizard_ctx(rt, mid),
-                    module=m, th_rows=thresholds(rt.db, rt.cfg.site, m.id, m.checks),
+                    module=m, check_help=_check_help(rt, m), th_rows=thresholds(rt.db, rt.cfg.site, m.id, m.checks),
                     runbooks={f"{m.id}.{d.id}": runbooks.get(rt.db, rt.cfg.site, f"{m.id}.{d.id}") for d in m.checks},
                     th_current={r.key: r for r in rt.results}, **ctx)
 
@@ -944,7 +954,8 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
         return windows_pc_page(request, pc)
 
     def windows_pc_page(request: Request, pc: dict, problem: str = ""):
-        return page(request, "windows_pc.html", request.state.user, csrf=request.state.user.csrf, pc=pc, problem=problem)
+        return page(request, "windows_pc.html", request.state.user, csrf=request.state.user.csrf, pc=pc, problem=problem,
+                    dont_check=WINDOWS_SKIP, temp_warn=MODULES["windows"].load(rt_of(request))["temp_warn"])
 
     @app.post("/modules/windows/pc")
     async def windows_pc_save(request: Request):
@@ -955,8 +966,9 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
         if not err:
             return back("/modules/windows", msg="Saved. It is read within 2 minutes.")
         # shown again here and not after a redirect: the password in it must not be lost, nor stored
-        typed = {k: str(form.get(k, "")) for k in ("addr", "name", "host", "port", "username", "password", "services", "hw_ip", "hw_url")}
-        return windows_pc_page(request, typed | {"enabled": form.get("enabled") == "on"}, err)
+        typed = {k: str(form.get(k, "")) for k in ("addr", "name", "host", "port", "username", "password", "services", "hw_ip", "hw_url",
+                                                   "temp_warn")}
+        return windows_pc_page(request, typed | {"enabled": form.get("enabled") == "on", "skip": windows_ticked(form)}, err)
 
     @app.post("/modules/windows/pc/commands")
     async def windows_pc_commands(request: Request):
@@ -1161,7 +1173,7 @@ def _routes(app: FastAPI) -> None:  # noqa: C901 - one place for all pages keeps
             if f"{key}.runbook" not in form:
                 continue
             text = " ".join(str(form.get(f"{key}.runbook", "")).split())[:500]
-            stored = None if text == runbooks.DEFAULTS.get(key, "") else text
+            stored = None if text == runbooks.builtin(rt.db, key) else text
             if text != runbooks.get(rt.db, rt.cfg.site, key):
                 changes.append(f"{key}: what to do changed")
             rt.db.run("UPDATE checks SET runbook=? WHERE site=? AND check_key=?", (stored, rt.cfg.site, key))
