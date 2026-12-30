@@ -24,7 +24,7 @@ LIMITS = {  # the defaults; the admin changes them in the module's settings (the
 # what the admin may leave out of the Security check, per PC
 SKIP = {"bitlocker": "BitLocker (system drive)", "secure_boot": "Secure Boot", "tpm": "TPM", "uac": "UAC", "smb1": "SMBv1",
         "activation": "Windows activation", "logins": "Failed logins", "defender": "Defender", "firewall": "Firewall profiles"}
-TASK_LATE = 3600  # homeWatch's task writes every 15 minutes
+TASK_LATE = 3600  # homeWatch's task writes every 15 minutes; it can't while the PC is off or asleep
 TASK_START = 1800  # ... but not yet right after a start
 COLLECTORS = ("cpu", "cpu_info", "diskdrive", "dmi", "license", "logical_disk", "memory", "os", "service", "system",
               "textfile", "update")
@@ -39,7 +39,7 @@ CHECKS = [
                                                 "off is not a problem: homeWatch keeps its last reading."),
     CheckDef("each", "Every PC read", "api",
              help="ERROR when a PC that is on can't be read (password, certificate). WARNING when one of its exporter's "
-                  "collectors fails, or homeWatch's task on it hasn't written anything for an hour."),
+                  "collectors fails, or homeWatch's task on it hasn't written anything for an hour while it was on."),
     CheckDef("updates", "Updates", "api", unit="days", warn=14, editable=("warn",), todo=True,
              help="A security or critical update waiting over {update}, a reboot needed, or nothing installed "
                   "for {install} (not in the 3 days after a Patch Tuesday). Listed under To do; WARNING once it "
@@ -144,7 +144,8 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float, lim: dict[s
         started = any(t and p["read_ts"] - t < TASK_START for t in (f["boot"], p.get("back")))
         if missing := [c for c in COLLECTORS if f["collectors"].get(c) is False and not (c == "update" and started)]:
             found.append((WARNING, "no data from " + ", ".join(missing)))
-        if not started and (f["task"] is None or p["read_ts"] - f["task"]["ts"] > TASK_LATE):
+        away = p["read_ts"] - (p.get("back") or 0) < TASK_LATE  # it answers again only since then
+        if not started and not away and (f["task"] is None or p["read_ts"] - f["task"]["ts"] > TASK_LATE):
             found.append((WARNING, "homeWatch's task on it isn't writing"))
         return found
 

@@ -1,8 +1,12 @@
 """Windows module: reading PCs over pinned HTTPS, keeping results while they are off, change events, metrics."""
 
 import asyncio
+import contextlib
+import errno
 import json
+import re
 
+import httpx
 import pytest
 from homewatch import versions
 from homewatch.modules import ERROR, OK, WARNING
@@ -427,4 +431,150 @@ def test_a_pc_that_wakes_up_gets_the_start_grace_again(rt, pc, monkeypatch):
     res = run(rt, NOW + 86400)  # the textfile and the boot time are as before the sleep
     assert res["each"].status == OK and res["services"].status == OK
     res = run(rt, NOW + 86400 + 1800)
-    assert "isn't writing" in res["each"].detail and res["services"].status == WARNING
+    assert res["each"].status == OK and res["services"].status == WARNING
+    assert "isn't writing" in run(rt, NOW + 86400 + 3600)["each"].detail
+
+
+# ---- asleep: the PC's network side still accepts connections, the exporter doesn't answer ------------------------
+FROZEN = ("handshake", "answer")  # httpx: ConnectTimeout, ReadTimeout
+
+
+@pytest.fixture
+def quick(monkeypatch):
+    """Short timeouts, for the readings of a frozen PC only."""
+    @contextlib.contextmanager
+    def short():
+        with monkeypatch.context() as m:
+            m.setattr(win, "CONNECT_S", 0.3)
+            m.setattr(win, "READ_S", 0.3)
+            yield
+    return short
+
+
+def written(text, ts):
+    """The metrics with homeWatch's task last run at ts."""
+    return re.sub(r"(?m)^(homewatch_task_timestamp_seconds) .*$", rf"\1 {ts}", text)
+
+
+def restart(rt, monkeypatch):
+    rt.win = WindowsModule()
+    monkeypatch.setitem(MODULES, "windows", rt.win)
+
+
+@pytest.mark.parametrize("at", FROZEN)
+def test_a_night_of_sleep_raises_nothing_and_keeps_open_issues(rt, pc, monkeypatch, quick, at):
+    bad = METRICS.replace("homewatch_smb1_enabled 0", "homewatch_smb1_enabled 1")
+    pc.text = written(bad, NOW)
+    add(rt, pc)
+
+    def step(now):
+        res = run(rt, now)
+        return res, rt.engine.apply("windows", list(res.values()), now)
+
+    def issues():
+        return [(i["id"], i["check_key"], i["resolved"]) for i in rt.db.all("SELECT * FROM issues ORDER BY id")]
+
+    step(NOW)
+    _, events = step(NOW + 300)
+    assert [(e.kind, e.key) for e in events] == [("open", "windows.security")]
+    before, now = issues(), NOW + 300
+    for hour in range(4):  # frozen, frozen, frozen, gone, awake for one reading: the task never gets to run
+        pc.sleep(at)
+        with quick():
+            for _ in range(3):
+                now += 900
+                res, events = step(now)
+                assert res["api"].status == OK and res["api"].detail == "0 PCs on, 1 off" and events == []
+                assert res["each"].status == OK and "desk (off now): SMBv1 on" in res["security"].detail
+        if hour == 2:
+            restart(rt, monkeypatch)
+        with monkeypatch.context() as m:
+            off(m)
+            now += 900
+            res, events = step(now)
+            assert res["api"].detail == "0 PCs on, 1 off" and events == []
+        pc.wake()
+        now += 900
+        res, events = step(now)
+        assert res["api"].detail == "1 PC on" and res["each"].status == OK and events == []
+        assert res["security"].status == WARNING
+    pc.text = written(bad, now)  # up for good: the task runs again
+    for _ in range(3):
+        now += 900
+        res, events = step(now)
+        assert res["each"].status == OK and events == []
+    assert issues() == before
+
+
+@pytest.mark.parametrize("at", FROZEN)
+def test_the_test_button_says_that_a_frozen_pc_accepts_connections(rt, pc, quick, at):
+    pc.sleep(at)
+    with quick():
+        r = asyncio.run(rt.win.test_pc(rt, form(pc)))
+        assert "accepts connections" in r["error"] and "asleep" in r["error"] and r["check"]
+        assert "accepts connections" in asyncio.run(rt.win.save_pc(rt, form(pc), User))
+    pc.wake()
+    add(rt, pc)
+    pc.sleep(at)  # and with its certificate known
+    with quick():
+        assert "accepts connections" in asyncio.run(rt.win.test_pc(rt, form(pc)))["error"]
+
+
+def test_a_frozen_pc_without_a_pinned_certificate_is_off(rt, pc, quick):
+    add(rt, pc)
+    rt.win.forget_pins(rt)  # as after an import
+    pc.sleep("handshake")
+    with quick():
+        res = run(rt)
+    assert res["api"].status == OK and res["each"].status == OK
+    pc.wake()
+    assert run(rt, NOW + 300)["api"].detail == "1 PC on"
+
+
+@pytest.mark.parametrize("number, state", [(errno.EHOSTUNREACH, "off"), (errno.ETIMEDOUT, "off"),
+                                           (errno.ECONNREFUSED, "error"), (errno.ECONNRESET, "error")])
+def test_a_pc_that_leaves_between_the_probe_and_the_reading(rt, pc, monkeypatch, number, state):
+    add(rt, pc)
+
+    async def get(self, url, **kw):
+        try:
+            raise OSError(number, "gone")
+        except OSError as e:
+            raise httpx.ConnectError("All connection attempts failed") from e
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
+    res = run(rt)
+    assert res["api"].status == (OK if state == "off" else ERROR)
+    if state == "off":
+        assert rt.win.snap["pcs"][0]["state"] == "off"
+
+
+def test_a_pc_that_answers_wrongly_is_still_an_error(rt, pc):
+    add(rt, pc)
+    pc.text = "hello"
+    assert "not windows_exporter" in run(rt)["api"].detail
+    s = json.loads(rt.secrets.get(rt.win.secret_key))
+    rt.secrets.put(rt.win.secret_key, json.dumps({a: "another password" for a in s}))
+    res = run(rt, NOW + 300)
+    assert res["api"].status == ERROR and "rejected" in res["api"].detail
+    pc.close()
+    assert "port is closed" in run(rt, NOW + 600)["api"].detail
+
+
+def test_the_task_warning_is_not_delayed_on_a_pc_that_stayed_on(rt, pc, monkeypatch):
+    pc.text = written(METRICS, NOW)
+    add(rt, pc)
+    assert run(rt)["each"].status == OK
+    assert run(rt, NOW + 3600)["each"].status == OK
+    restart(rt, monkeypatch)  # a short stop of homeWatch changes nothing
+    assert "isn't writing" in run(rt, NOW + 3900)["each"].detail
+
+
+def test_a_sleep_while_homewatch_was_stopped(rt, pc, monkeypatch):
+    pc.text = written(METRICS, NOW)
+    add(rt, pc)
+    run(rt)
+    restart(rt, monkeypatch)
+    later = NOW + 8 * 3600  # nobody looked for hours: it may have slept
+    assert run(rt, later)["each"].status == OK
+    assert "isn't writing" in run(rt, later + 3600)["each"].detail
