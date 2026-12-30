@@ -346,11 +346,14 @@ class WindowsModule(ApiModule):
         mine = {address(p): {k: p[k] for k in ("skip", "temp_warn") if k in p} for p in s.get("pcs", [])}
         out = evaluate([p | mine.get(p["addr"], {}) for p in snap["pcs"]], th, now, limits(s))
         sec = next(r for r in out if r.key == "windows.security")
-        # nothing left, and what the last run still found is wrong as before but now left out: the admin closed it
-        if sec.status == OK and (left_out := self.wrong & sec.extra["skipped"]):
-            names = {p["addr"]: p["name"] for p in snap["pcs"]}
-            sec.extra["closed_by"] = f"{EXCLUDED}: " + ", ".join(f"{names[a]}: {SKIP[item]}" for a, item in sorted(left_out))
-        self.wrong = sec.extra["left"]
+        # what the last run still found is wrong as before but now left out, and nothing is new: the admin's choice
+        left, skipped = sec.extra["left"], sec.extra["skipped"]
+        if (left_out := skipped.keys() & self.wrong) and left.keys() <= self.wrong:
+            sec.extra["without"] = max([*left.values(), *(skipped[k] for k in left_out)])
+            if sec.status == OK:
+                names = {p["addr"]: p["name"] for p in snap["pcs"]}
+                sec.extra["closed_by"] = f"{EXCLUDED}: " + ", ".join(f"{names[a]}: {SKIP[item]}" for a, item in sorted(left_out))
+        self.wrong = set(left)
         return out
 
     def device_events(self, rt, prev):

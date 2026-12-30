@@ -24,6 +24,7 @@ NO_BITLOCKER = METRICS.replace('status="off",volume="C:"} 0', 'status="off",volu
     'status="on",volume="C:"} 1', 'status="on",volume="C:"} 0')
 SMB1 = ("homewatch_smb1_enabled 0", "homewatch_smb1_enabled 1")
 C_OFF = [{"volume": "C:", "size": 100.0, "free": 50.0, "bitlocker": "off"}]
+REALTIME_OFF = ("homewatch_defender_realtime_enabled 1", "homewatch_defender_realtime_enabled 0")
 # one fact per item that is wrong on its own, and the words it is reported with
 WRONG = {
     "bitlocker": ({"volumes": C_OFF}, "BitLocker off on C:"),
@@ -131,6 +132,34 @@ def test_the_other_items_stay_in_the_issue_and_a_later_fix_is_no_exclusion(rt, p
         assert "excluded" not in security_issues(rt)[0]["resolved_detail"] and not rt.engine.open_issues()
     finally:
         second.close()
+
+
+def test_leaving_out_the_worst_item_lowers_the_open_issue_on_the_next_run(rt, pc):  # noqa: F811
+    pc.text = NO_BITLOCKER.replace(*REALTIME_OFF)
+    add(rt, pc)
+    apply(rt, NOW)
+    apply(rt, NOW + 60)
+    assert [i["level"] for i in rt.engine.open_issues()] == [ERROR]
+    edit(rt, pc, **{"skip.defender": "on"})
+    (ev,) = apply(rt, NOW + 120)
+    assert ev.kind == "better" and ev.level == WARNING
+    (issue,) = rt.engine.open_issues()
+    assert issue["level"] == WARNING and issue["detail"] == "desk: BitLocker off on C:"
+    assert apply(rt, NOW + 180) == []
+
+
+@pytest.mark.parametrize("ticked", [{}, {"skip.bitlocker": "on"}])
+def test_a_fixed_error_is_still_confirmed(rt, pc, ticked):  # noqa: F811
+    pc.text = NO_BITLOCKER.replace(*REALTIME_OFF)
+    add(rt, pc)
+    apply(rt, NOW)
+    apply(rt, NOW + 60)
+    pc.text = NO_BITLOCKER
+    edit(rt, pc, **ticked)
+    assert apply(rt, NOW + 120) == []
+    assert [i["level"] for i in rt.engine.open_issues()] == [ERROR]
+    apply(rt, NOW + 180)
+    assert [i["level"] for i in rt.engine.open_issues()] == ([] if ticked else [WARNING])
 
 
 def test_an_item_that_was_fixed_first_is_no_exclusion(rt, pc):  # noqa: F811

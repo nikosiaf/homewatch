@@ -375,7 +375,8 @@ can't be read this time keeps its last value.
 drive), Secure Boot, the TPM, UAC, SMBv1, Windows activation, failed logins, Defender (its real-time protection,
 signatures and threats) and the firewall profiles. Everything else about the PC, and the same item on your other PCs, is
 still checked. The PC's card goes on showing it, marked "not checked". If that was all an open problem was about, it closes at
-the next run with the cause "excluded by user", also while the PC is off. Untick it and the problem comes back.
+the next run with the cause "excluded by user", also while the PC is off. If other things are still wrong, the problem stays
+open for those, at their level from the next run. Untick it and the problem comes back.
 
 **Limits**, a box on the module's page, holds these numbers for all PCs:
 

@@ -130,7 +130,7 @@ class Engine:
                                (res.detail, json.dumps(res.extra.get("nodes") or []), self.site, res.key))
                     continue
                 # the admin left out what was wrong: a choice, not a reading, so it needs no confirming
-                chosen = level == OK and "closed_by" in res.extra
+                chosen = level < status <= res.extra.get("without", -1)
                 if chosen:
                     count, since = confirm, now
                 elif st["pending"] == level:

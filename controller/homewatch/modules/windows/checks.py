@@ -106,7 +106,7 @@ def volumes_full(facts: dict) -> list[tuple[str, float]]:
 def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float, lim: dict[str, int] = LIMITS) -> list[CheckResult]:
     """pcs: the watched ones, each {"name", "state": on|off|error, "error", "facts", "read_ts", "since", "down"}, and
     maybe "skip" (keys of SKIP) and "temp_warn" (its own limit). The security result's extra holds what is "left"
-    and what was wrong but "skipped", both {(PC, item)}."""
+    and what was wrong but "skipped", both {(PC, item): level}."""
     read = [p for p in pcs if p["facts"]]
     blank = bool(pcs) and not read
     out = []
@@ -206,13 +206,14 @@ def evaluate(pcs: list[dict], th: dict[str, Thresholds], now: float, lim: dict[s
         round(full[0], 1) if full else None, unknown=blank)
 
     # ---- security
-    wrong: dict[str, set[tuple[str, str]]] = {"left": set(), "skipped": set()}
+    wrong: dict[str, dict[tuple[str, str], int]] = {"left": {}, "skipped": {}}
 
     def security(f, p):
         """What is wrong, without the items left out for this PC."""
         found, skip = security_items(f, p), p.get("skip", ())
-        for _, _, item in found:
-            wrong["skipped" if item in skip else "left"].add((p.get("addr", p["name"]), item))
+        for lv, _, item in found:
+            mine, key = wrong["skipped" if item in skip else "left"], (p.get("addr", p["name"]), item)
+            mine[key] = max(lv, mine.get(key, OK))
         return [(lv, text) for lv, text, item in found if item not in skip]
 
     def security_items(f, p) -> list[tuple[int, str, str]]:
