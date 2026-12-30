@@ -11,7 +11,6 @@ import hashlib
 import ipaddress
 import os
 import re
-import struct
 from urllib.parse import urlsplit
 
 import bcrypt
@@ -24,17 +23,11 @@ COLLECTORS = "os,system,cpu,cpu_info,memory,logical_disk,diskdrive,dmi,license,s
 TASK_PATH = "/static/windows/homewatch-task.ps1"
 TASK_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                          "static", "windows", "homewatch-task.ps1")
-PERFORMANCE_USERS = "S-1-5-32-558"  # the group's name differs per Windows language
+# For a PC that doesn't answer: is the exporter running, and its last error. Needs no administrator.
+CHECK = ("(Get-Service windows_exporter).Status; Get-WinEvent -FilterHashtable @{LogName='Application'; "
+         "ProviderName='windows_exporter'; Level=2} -MaxEvents 1 | ForEach-Object { \"$($_.TimeCreated) $($_.Message)\" }")
 _USER = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _HOST = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
-
-
-def service_sid(name: str) -> str:
-    """The SID of a service's own account, which Windows derives from the name (what "sc.exe showsid" prints).
-    Windows can only map it to an account once the service exists. Until then it works in an access rule made from
-    the SID itself, not in tools that look the account up, such as icacls."""
-    d = hashlib.sha1(name.upper().encode("utf-16-le"), usedforsecurity=False).digest()
-    return "S-1-5-80-" + "-".join(str(n) for n in struct.unpack("<5I", d))
 
 
 def task_sha256() -> str:
@@ -72,7 +65,7 @@ def check_ip(ip: str) -> str:
 
 
 def build(username: str, password: str, port: int, hw_ip: str, hw_url: str) -> tuple[dict[str, str], str]:
-    """({"install", "task", "localsystem"}, "") or ({}, what is wrong)."""
+    """({"install", "task"}, "") or ({}, what is wrong)."""
     if err := check_login(username, password):
         return {}, err
     if not (isinstance(port, int) and 1 <= port <= 65535):
@@ -82,11 +75,7 @@ def build(username: str, password: str, port: int, hw_ip: str, hw_url: str) -> t
     if not (url := check_url(hw_url)):
         return {}, "homeWatch's page address must look like https://homewatch.lan:5443"
     hashed = bcrypt.hashpw(password.encode(), bcrypt.gensalt(10)).decode()
-    return {
-        "install": _install(username, hashed, port, ip),
-        "task": _task(url),
-        "localsystem": "sc.exe config windows_exporter obj= LocalSystem\nRestart-Service windows_exporter",
-    }, ""
+    return {"install": _install(username, hashed, port, ip), "task": _task(url)}, ""
 
 
 _START = """& {
@@ -97,23 +86,26 @@ _START = """& {
 
 
 def _folder() -> str:
-    """The folder of homeWatch's files on the PC: only administrators and SYSTEM may write there, and the exporter's
-    account may read. Both commands set the same full list, so they can run in any order and again. Only the access
+    """The folder of homeWatch's files on the PC, for administrators and SYSTEM only: the exporter and the task both
+    run as SYSTEM. Both commands set the same full list, so they can run in any order and again. Only the access
     list is written, not the owner. Windows PowerShell has SetAccessControl on the folder, PowerShell 7 beside it."""
-    return f"""  $dir = Join-Path $env:ProgramFiles 'homeWatch'
+    return """  $dir = Join-Path $env:ProgramFiles 'homeWatch'
   New-Item -ItemType Directory -Path $dir -Force | Out-Null
-  try {{
+  try {
     $acl = [Security.AccessControl.DirectorySecurity]::new()
     $acl.SetAccessRuleProtection($true, $false)
-    foreach ($grant in @('S-1-5-32-544', 'FullControl'), @('S-1-5-18', 'FullControl'), @('{service_sid("windows_exporter")}', 'ReadAndExecute')) {{
-      $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($grant[0]), $grant[1], 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
-    }}
+    foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') {
+      $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+    }
     $folder = [IO.DirectoryInfo]::new($dir)
-    if ($PSVersionTable.PSVersion.Major -ge 6) {{ [IO.FileSystemAclExtensions]::SetAccessControl($folder, $acl) }} else {{ $folder.SetAccessControl($acl) }}
-  }} catch {{ throw "Could not protect the homeWatch folder: $($_.Exception.Message)" }}"""
+    if ($PSVersionTable.PSVersion.Major -ge 6) { [IO.FileSystemAclExtensions]::SetAccessControl($folder, $acl) } else { $folder.SetAccessControl($acl) }
+  } catch { throw "Could not protect the homeWatch folder: $($_.Exception.Message)" }"""
 
 
 def _install(username: str, hashed: str, port: int, ip: str) -> str:
+    """RESET_SETTINGS makes the installer use LocalSystem, its default, also when it remembers another SERVICE_ACCOUNT;
+    "update" can't start without administrator rights, and the exporter then stops altogether. Its firewall rule
+    covers all network profiles, for homeWatch's address only."""
     return f"""{_START}
   if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {{ throw 'This installs on 64-bit Intel and AMD PCs only. Nothing was installed.' }}
 {_folder()}
@@ -147,17 +139,28 @@ def _install(username: str, hashed: str, port: int, ip: str) -> str:
     $old = Start-Process msiexec.exe -Wait -PassThru -ArgumentList '/x', $_.PSChildName, '/qn', '/norestart'
     if ($old.ExitCode -notin 0, 3010) {{ throw "Removing the old windows_exporter failed with code $($old.ExitCode)." }}
   }}
+  $began = Get-Date
   $run = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart',
     'ENABLED_COLLECTORS="{COLLECTORS}"', "CONFIG_FILE=`"$config`"",
-    'LISTEN_PORT="{port}"', 'REMOTE_ADDR="{ip}"', 'ADDLOCAL=FirewallException',
-    'SERVICE_ACCOUNT="NT SERVICE\\windows_exporter"')
+    'LISTEN_PORT="{port}"', 'REMOTE_ADDR="{ip}"', 'ADDLOCAL=FirewallException', 'RESET_SETTINGS=1')
   Remove-Item $msi
   if ($run.ExitCode -notin 0, 3010) {{ throw "The installer failed with code $($run.ExitCode)." }}
 
-  # its own account may read the performance counters
-  try {{ Add-LocalGroupMember -SID '{PERFORMANCE_USERS}' -Member 'NT SERVICE\\windows_exporter' }}
-  catch {{ if ($_.FullyQualifiedErrorId -notlike 'MemberExists*') {{ throw }} }}
-  Restart-Service windows_exporter
+  # it must stay running and ask for the password; -k is for this PC's own certificate, in this request only
+  'Waiting for windows_exporter to answer, up to a minute...'
+  $until = (Get-Date).AddSeconds(60)
+  do {{
+    Start-Sleep -Seconds 2
+    $state = (Get-Service windows_exporter -ErrorAction SilentlyContinue).Status
+    $code = & "$env:SystemRoot\\System32\\curl.exe" -k -s --noproxy '*' --max-time 5 -o NUL -w '%{{http_code}}' 'https://localhost:{port}/metrics'
+    $works = $state -eq 'Running' -and $code -eq '401'
+  }} until ($works -or (Get-Date) -gt $until)
+  if (-not $works) {{
+    $last = try {{ Get-WinEvent -FilterHashtable @{{ LogName = 'Application'; ProviderName = 'windows_exporter'; Level = 2; StartTime = $began }} -MaxEvents 1 }} catch {{ $null }}
+    $why = if ($last) {{ "$($last.TimeCreated) $($last.Message)" }} else {{ 'none since this install' }}
+    if (-not $state) {{ $state = 'not found' }}
+    throw "windows_exporter is installed but does not work. Service: $state. HTTP answer: $code (it must be 401; 000 is no answer). Its last error in the Application log: $why"
+  }}
 
   $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($crt)
   $print = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData)).Replace('-', ':')

@@ -46,8 +46,9 @@ DEFAULTS = {
                          "with an error code: Device Manager, update or reinstall its driver.",
     "windows.services": "Start the service on the PC (services.msc) and set it to start automatically. If it is not found, correct its "
                         "name on the PC's Edit page.",
-    "windows.seen": "Switch the PC on and let it update. If it was on: its address changed, or its firewall doesn't let "
-                    "homeWatch in. If it is gone for good, remove it on its Edit page.",
+    "windows.seen": "Switch the PC on and let it update. If it was on: its address changed, windows_exporter stopped (press "
+                    "Test on its Edit page), or its firewall doesn't let homeWatch in. If it is gone for good, remove it on "
+                    "its Edit page.",
     "mikrotik.ports": "A chosen port is down: check the cable and the device on it (the Map shows what is there).",
     "unifi.devices": "An access point is offline: check its PoE port and cable; the Map shows which switch port.",
 }

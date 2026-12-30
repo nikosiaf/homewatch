@@ -86,6 +86,25 @@ def test_a_failed_update_collector_may_only_be_searching(web, pc):
     assert "wait a few minutes and test again" in r.text and "most likely a missing right" not in r.text
 
 
+def test_a_pc_that_does_not_answer_gets_a_check_to_run_on_it(web, pc, monkeypatch):
+    async def silent(host, port):
+        raise win.Off
+
+    r = web.post("/modules/windows/pc/test", data=form(web, pc, password="wrong password 1"))
+    assert "rejected" in r.text and "Get-Service" not in r.text  # it answers: nothing to look for there
+    monkeypatch.setattr(win, "reach", silent)
+    r = web.post("/modules/windows/pc/test", data=form(web, pc))
+    assert "it is off or has another address, windows_exporter may have stopped" in r.text.replace("&#39;", "'")
+    assert "If the PC is on" in r.text and "(Get-Service windows_exporter).Status; Get-WinEvent" in r.text
+    monkeypatch.undo()
+
+
+def test_a_closed_port_gets_the_check_too(web, pc):
+    pc.close()
+    r = web.post("/modules/windows/pc/test", data=form(web, pc))
+    assert "port is closed" in r.text and "Get-WinEvent" in r.text
+
+
 def test_a_refused_save_keeps_what_was_typed(web, pc):
     r = web.post("/modules/windows/pc", data=form(web, pc, password="wrong password 1", services="Example service"))
     assert "Nothing saved: user name or password rejected" in r.text

@@ -35,14 +35,18 @@ class Off(Exception):
     """The PC doesn't answer at all."""
 
 
+class NoExporter(ApiError):
+    """Nothing answers on the exporter's port: a look on the PC itself tells why."""
+
+
 async def reach(host: str, port: int) -> None:
-    """Off when the PC doesn't answer, ApiError when it does but nothing listens there."""
+    """Off when the PC doesn't answer, NoExporter when it does but nothing listens there."""
     try:
         _, w = await asyncio.wait_for(asyncio.open_connection(host, port), CONNECT_S)
     except TimeoutError:
         raise Off from None
     except ConnectionRefusedError:
-        raise ApiError("the port is closed; is the windows_exporter service running?") from None
+        raise NoExporter("the port is closed; is the windows_exporter service running?") from None
     except OSError as e:
         if e.errno in _ABSENT:
             raise Off from None
@@ -351,8 +355,8 @@ class WindowsModule(ApiModule):
         try:
             await reach(pc["host"], pc["port"])
         except Off:
-            raise ApiError("the PC doesn't answer: it is off, has another address, or its firewall doesn't let homeWatch "
-                           "in") from None
+            raise NoExporter("the PC doesn't answer: it is off or has another address, windows_exporter may have stopped, "
+                             "or the PC's firewall doesn't let homeWatch in") from None
         pem = self.pins(rt).get(address(pc), {}).get("cert")
         if not pem:
             try:
@@ -370,7 +374,7 @@ class WindowsModule(ApiModule):
         try:
             facts, pem = await self._try(rt, pc, password)
         except ApiError as e:
-            return {"error": str(e)}
+            return {"error": str(e), "check": commands.CHECK if isinstance(e, NoExporter) else ""}
         return {"error": "", "fingerprint": fingerprint(pem), "windows": windows(facts["os"]), "host": facts["os"].get("host", ""),
                 "collectors": [(c, facts["collectors"].get(c)) for c in COLLECTORS],
                 "task": facts["task"],

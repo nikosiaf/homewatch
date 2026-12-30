@@ -337,7 +337,8 @@ on the module's page shows one command for each with your values filled in:
 
 1. **[windows_exporter](https://github.com/prometheus-community/windows_exporter)** (0.32.2), which answers
    on port 9182 over HTTPS with a user name and password. The Windows firewall lets in homeWatch's address
-   only. It runs under an account of its own, without administrator rights.
+   only, on every kind of network (also one set to Public). It runs as SYSTEM: without administrator rights
+   it can't read the updates, and then doesn't start at all.
 2. **homeWatch's task**, a [short script](../controller/homewatch/static/windows/homewatch-task.ps1) that runs
    every 15 minutes and writes one text file for the exporter to serve, with what the exporter can't read:
    Defender, the firewall, crashes, disk wear, Secure Boot, the TPM and failed logins. It runs as SYSTEM,
@@ -351,22 +352,24 @@ To add a PC:
   keep their files in `C:\Program Files\homeWatch`, where only administrators and SYSTEM can write. The first one
   installs on 64-bit Intel and AMD PCs only.
 - To change the port, homeWatch's address or the password, run the first command again: it removes the installed
-  windows_exporter and installs it with the current settings (not yet verified on a real PC). If you had switched it
-  to LocalSystem, do that again afterwards.
+  windows_exporter and installs it with the current settings (not yet verified on a real PC).
+- **From homeWatch 1.0.16:** run the first command again on each PC. That version installed the exporter under an
+  account of its own, with which it stops right after it starts.
 - **Test** shows for each part whether homeWatch can read it, and the PC's certificate fingerprint. Compare
   that with the one the first command showed, then **Save**. homeWatch logs in only to that certificate.
 - `update` also shows as failed while its first search for updates is running (after the install, or a restart):
-  wait a few minutes and test again. If it stays failed, or `dmi` fails, the exporter's account lacks a right on
-  that PC: use the command for LocalSystem given there.
+  wait a few minutes and test again.
+- The first command ends with **Done** only when the exporter runs and asks for its password. Otherwise it shows the
+  exporter's state and its last error. When a PC doesn't answer, **Test** gives a one-line check to run on it.
 
 **Services that must be running** takes one service per line: its name, or the start of the name the Services
 console shows (for example HASS.Agent). Programs in your own session, with an icon by the clock, aren't services.
 
 **A PC that is off is not a problem.** homeWatch keeps its last reading, also over its own restart, and shows it
 in the checks ("off now"), on the PC's card and in grey on the Map. A PC that doesn't answer at all counts as
-off, so a blocked port or a changed address looks the same: "PCs seen" reports it after 14 days. What happened in
-"the last 24 hours" counts for 24 hours after homeWatch's task wrote it. A part that can't be read this time keeps
-its last value.
+off, so a stopped exporter, a blocked port or a changed address looks the same: "PCs seen" reports it after
+14 days. What happened in "the last 24 hours" counts for 24 hours after homeWatch's task wrote it. A part that
+can't be read this time keeps its last value.
 
 The page has a card per PC: model, serial number, BIOS, processor, memory, Windows release and the day its
 updates end, disks with their wear and temperature, security settings and how long it was on in the last 7 and

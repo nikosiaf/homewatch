@@ -1,11 +1,14 @@
-{% if r.error %}<div class="flash err" role="alert">{{ r.error }}</div>{% else %}
+{% if r.error %}<div class="flash err" role="alert">{{ r.error }}</div>
+{% if r.check %}<p class="small">If the PC is on, paste this into PowerShell there. It shows whether windows_exporter is running, and its last error. If it isn't running, run the install command again.</p>
+<div class="copybox"><button type="button" class="secondary small" data-copy="cmd-check">Copy</button><pre class="code" id="cmd-check">{{ r.check }}</pre></div>{% endif %}
+{% else %}
 <div class="flash ok" role="status">Read {{ r.host or 'the PC' }}{% if r.windows %}: {{ r.windows }}{% endif %}</div>
 <p class="small">Certificate fingerprint: <code>{{ r.fingerprint }}</code><br><span class="quiet">It must be the one the install command showed on the PC. Saving trusts it.</span></p>
 <div class="scroll"><table>
   <tr><th>What homeWatch reads</th><th></th></tr>
   {% for name, ok in r.collectors %}<tr><td>{{ name }}</td><td>{% if ok %}<span class="badge s0">OK</span>{% elif ok is none %}<span class="badge s1">NOT SWITCHED ON</span> run the install command again{% elif name == 'update' %}<span class="badge s2">FAILED</span>
-    its first search for updates may still be running: wait a few minutes and test again. If it still fails, see the note under the commands{% else %}<span class="badge s2">FAILED</span>
-    most likely a missing right: see the note under the commands{% endif %}</td></tr>{% endfor %}
+    its first search for updates may still be running: wait a few minutes and test again. If it still fails, run the install command again{% else %}<span class="badge s2">FAILED</span>
+    run the install command again{% endif %}</td></tr>{% endfor %}
   <tr><td>BitLocker state</td><td>{% if r.bitlocker %}<span class="badge s0">OK</span>{% else %}<span class="badge s1">MISSING</span> run the install command again{% endif %}</td></tr>
   <tr><td>homeWatch's task</td><td>{% if not r.task %}<span class="badge s1">NOTHING YET</span> it writes its first results about a minute after it is installed{% elif r.task.failed %}<span class="badge s0">OK</span> except {{ r.task.failed | join(', ') | replace('_', ' ') }}{% else %}<span class="badge s0">OK</span>{% endif %}</td></tr>
   {% for name, state in r.services %}<tr><td>Service {{ name }}</td><td>{% if state == 'running' %}<span class="badge s0">OK</span>{% elif state %}<span class="badge s1">{{ state | upper }}</span>{% else %}<span class="badge s1">NOT FOUND</span> check its name in the Services console{% endif %}</td></tr>{% endfor %}
