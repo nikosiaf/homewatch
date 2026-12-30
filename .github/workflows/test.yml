@@ -35,3 +35,20 @@ jobs:
         if: always()
         working-directory: deploy
         run: docker compose logs --tail 50
+  windows:
+    # Windows Server, because GitHub's only Windows 11 machines are ARM and windows_exporter is installed on x64 only
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - run: git config --global core.autocrlf false  # the files as they are in the repository
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r controller/requirements.txt
+      - name: Run the Add PC commands and check the result
+        timeout-minutes: 8
+        run: controller/tests/windows_install.ps1
+      - name: Evidence
+        if: failure()
+        run: controller/tests/windows_install.ps1 -Evidence
